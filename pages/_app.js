@@ -1,5 +1,6 @@
 import '../styles/globals.css'
 import Head from 'next/head'
+import Splash from '../components/Splash'
 
 export default function App({ Component, pageProps }) {
   return (
@@ -13,6 +14,7 @@ export default function App({ Component, pageProps }) {
         <link rel="apple-touch-icon" href="/api/icon/180.png?v=1" />
         <title>筋トレ・食事記録</title>
       </Head>
+      <Splash />
       <Component {...pageProps} />
     </>
   )
