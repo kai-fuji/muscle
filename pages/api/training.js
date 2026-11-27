@@ -32,6 +32,30 @@ function groupRows(rows) {
   return Object.values(grouped).sort((a, b) => (a.datetime < b.datetime ? 1 : -1))
 }
 
+// 全件取得は月ごとに区切って読む（実績のある高速な読み方に統一する。
+// テーブル全体を一括で読むと応答が返らない事象が本番で確認されたため）
+async function fetchAllRowsByMonth(db) {
+  const rows = []
+  const now = new Date()
+  let y = 2025
+  let m = 1
+  while (y < now.getFullYear() || (y === now.getFullYear() && m <= now.getMonth() + 2)) {
+    const start = `${y}-${String(m).padStart(2, '0')}-01`
+    let ny = y
+    let nm = m + 1
+    if (nm > 12) { nm = 1; ny += 1 }
+    const end = `${ny}-${String(nm).padStart(2, '0')}-01`
+    const r = await db.execute({
+      sql: 'SELECT * FROM training WHERE date >= ? AND date < ? ORDER BY date ASC, time ASC',
+      args: [start, end],
+    })
+    rows.push(...(r.rows || []))
+    m += 1
+    if (m > 12) { m = 1; y += 1 }
+  }
+  return rows
+}
+
 async function insertSession(db, { date, datetime, exercise, sets, interval_seconds }) {
   const timePart = datetime && String(datetime).includes('T')
     ? String(datetime).slice(11, 19)
@@ -89,7 +113,7 @@ export default async function handler(req, res) {
           args: [start, end],
         })
       } else {
-        result = await db.execute('SELECT * FROM training ORDER BY date ASC, time ASC')
+        return res.status(200).json(groupRows(await fetchAllRowsByMonth(db)))
       }
       return res.status(200).json(groupRows(result.rows || []))
     } catch (error) {

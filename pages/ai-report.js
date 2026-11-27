@@ -70,7 +70,7 @@ return v > 0? `インターバル ${v}秒`: 'インターバルなし'
 }
 
 export default function AiReport() {
-const [data, setData] = useState(null)
+const [data, setData] = useState({ body: [], nutrition: [], training: [], inbody: [] })
 const [period, setPeriod] = useState(30)
 const [type, setType] = useState('総合')
 const [includeBody, setIncludeBody] = useState(true)
@@ -80,35 +80,54 @@ const [selIb, setSelIb] = useState(() => new Set(IB_FIELDS.map((f) => f.k)))
 const [message, setMessage] = useState('')
 
 useEffect(() => {
+// データは種類ごとに分けて読み込む（1種類が遅くても他は先に表示される）
 ;(async () => {
-const [b, n, t, ib] = await Promise.all([
-api('/api/body-data'),
-api('/api/nutrition'),
-api('/api/training'),
-api('/api/inbody'),
-])
-const body = b.ok? await b.json(): []
-const nutritionRaw = n.ok? await n.json(): []
-const training = t.ok? await t.json(): []
-const inbody = ib.ok? await ib.json(): []
-
+const b = await api('/api/body-data')
+if (b.ok) {
+const body = await b.json()
+setData((prev) => ({ ...prev, body }))
+}
+})()
+;(async () => {
+const n = await api('/api/nutrition')
+if (n.ok) {
+const nutritionRaw = await n.json()
 // 栄養は日ごとに集計（複数行ある日にも対応）
 const byDay = new Map()
 for (const r of nutritionRaw) {
-const cur = byDay.get(r.date) || { date: r.date, calories: 0, protein: 0, fat: 0, carbs: 0}
+const cur = byDay.get(r.date) || { date: r.date, calories: 0, protein: 0, fat: 0, carbs: 0 }
 cur.calories += r.calories || 0
 cur.protein += r.protein || 0
 cur.fat += r.fat || 0
 cur.carbs += r.carbs || 0
 byDay.set(r.date, cur)
 }
-const nutrition = [...byDay.values()]
-
-setData({ body, nutrition, training, inbody})
-const names = [...new Set(training.map((s) => s.exercise))].sort()
-setSelExercises(new Set(names))
+setData((prev) => ({ ...prev, nutrition: [...byDay.values()] }))
+}
+})()
+;(async () => {
+const t = await api('/api/training')
+if (t.ok) {
+const training = await t.json()
+setData((prev) => ({ ...prev, training }))
+}
+})()
+;(async () => {
+const ib = await api('/api/inbody')
+if (ib.ok) {
+const inbody = await ib.json()
+setData((prev) => ({ ...prev, inbody }))
+}
 })()
 }, [])
+
+// トレーニングが届いたら種目を全選択で初期化する
+useEffect(() => {
+if (selExercises === null && data.training.length) {
+setSelExercises(new Set([...new Set(data.training.map((s) => s.exercise))].sort()))
+}
+// eslint-disable-next-line react-hooks/exhaustive-deps
+}, [data.training])
 
 const today = todayStr()
 

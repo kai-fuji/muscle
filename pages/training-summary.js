@@ -90,6 +90,18 @@ export default function TrainingSummary() {
     return { days, byExercise, totalSetsAll, totalRecords: sessions.length }
   }, [sessions])
 
+  if (!sessions) {
+    return (
+      <Layout>
+        <BackToBrowse />
+        <h1 className="text-[34px] leading-tight font-extrabold tracking-tight text-[#1c1c1e] mb-4">トレーニングまとめ</h1>
+        <div className="bg-white rounded-[20px] shadow-sm border border-black/5 p-6 text-center text-slate-400">
+          読み込み中…
+        </div>
+      </Layout>
+    )
+  }
+
   if (!model || model.days.length === 0) {
     return (
       <Layout>

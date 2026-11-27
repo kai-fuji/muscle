@@ -11,6 +11,29 @@ export default async function handler(req, res) {
   try {
     const out = { exported_at: new Date().toISOString(), version: 2 }
     for (const t of TABLES) {
+      if (t === 'training') {
+        // training は一括読みで応答が返らない事象があるため月ごとに区切って読む
+        const rows = []
+        const now = new Date()
+        let y = 2025
+        let m = 1
+        while (y < now.getFullYear() || (y === now.getFullYear() && m <= now.getMonth() + 2)) {
+          const start = `${y}-${String(m).padStart(2, '0')}-01`
+          let ny = y
+          let nm = m + 1
+          if (nm > 12) { nm = 1; ny += 1 }
+          const end = `${ny}-${String(nm).padStart(2, '0')}-01`
+          const r = await db.execute({
+            sql: 'SELECT * FROM training WHERE date >= ? AND date < ? ORDER BY date ASC, time ASC',
+            args: [start, end],
+          })
+          rows.push(...(r.rows || []))
+          m += 1
+          if (m > 12) { m = 1; y += 1 }
+        }
+        out[t] = rows
+        continue
+      }
       const r = await db.execute(`SELECT * FROM ${t}`)
       out[t] = r.rows || []
     }
