@@ -12,41 +12,49 @@ import { useEffect, useRef, useState } from 'react'
 // - テンポは拍を並べた長いパターンを作って再生し、終わったら再生し直す。
 // - カウント表示は Date.now() からの時刻計算（JSが間引かれても戻れば追いつく）。
 
-const SAMPLE_RATE = 8000
+const SAMPLE_RATE = 11025
 
-// ビープのパターンをWAV（8bit PCM）の Blob URL として合成する
+// ビープのパターンをWAV（16bit PCM）の Blob URL として合成する
+// 音色は元の Web Audio 版に合わせる（サイン波＋10msで立ち上がって指数減衰、ピーク音量0.4）
 // beeps: [{ at: 秒, freq: Hz, dur: 秒 }]
 function makePatternUrl(totalSec, beeps) {
   const n = Math.ceil(totalSec * SAMPLE_RATE)
-  const data = new Uint8Array(n).fill(128)
+  const samples = new Float32Array(n)
   for (const b of beeps) {
     const start = Math.floor(b.at * SAMPLE_RATE)
     const len = Math.floor(b.dur * SAMPLE_RATE)
     for (let i = 0; i < len && start + i < n; i++) {
       const t = i / SAMPLE_RATE
-      // 立ち上がり10ms＋指数減衰のエンベロープ（元のWeb Audio版に近い音）
-      const env = Math.min(1, t / 0.01) * Math.exp(-3 * (t / b.dur))
-      data[start + i] = 128 + Math.round(Math.sin(2 * Math.PI * b.freq * t) * 50 * env)
+      let env
+      if (t < 0.01) {
+        env = 0.4 * (t / 0.01)
+      } else {
+        env = 0.4 * Math.pow(0.0001 / 0.4, (t - 0.01) / Math.max(b.dur - 0.01, 0.01))
+      }
+      samples[start + i] += Math.sin(2 * Math.PI * b.freq * t) * env
     }
   }
-  const buffer = new Uint8Array(44 + n)
+  const buffer = new Uint8Array(44 + n * 2)
   const view = new DataView(buffer.buffer)
-  const writeStr = (off, s) => {
-    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i))
+  const writeStr = (off, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i))
   }
   writeStr(0, 'RIFF')
-  view.setUint32(4, 36 + n, true)
+  view.setUint32(4, 36 + n * 2, true)
   writeStr(8, 'WAVEfmt ')
   view.setUint32(16, 16, true)
   view.setUint16(20, 1, true)
   view.setUint16(22, 1, true)
   view.setUint32(24, SAMPLE_RATE, true)
-  view.setUint32(28, SAMPLE_RATE, true)
-  view.setUint16(32, 1, true)
-  view.setUint16(34, 8, true)
+  view.setUint32(28, SAMPLE_RATE * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
   writeStr(36, 'data')
-  view.setUint32(40, n, true)
-  buffer.set(data, 44)
+  view.setUint32(40, n * 2, true)
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]))
+    view.setInt16(44 + i * 2, Math.round(v * 32767), true)
+  }
   return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }))
 }
 
@@ -204,7 +212,7 @@ export default function TimerWidget() {
   }, [intervalRunning])
 
   // ===== テンポタイマー =====
-  const TEMPO_BEATS = 180 // パターン1本に入れる拍数（終わったら再生し直す）
+  const TEMPO_BEATS = 120 // パターン1本に入れる拍数（終わったら再生し直す）
 
   function startTempo() {
     const t = tempoRef.current
