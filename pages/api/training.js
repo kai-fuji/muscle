@@ -35,7 +35,7 @@ function groupRows(rows) {
 // 全件取得は月ごとに区切って読む（実績のある高速な読み方に統一する。
 // テーブル全体を一括で読むと応答が返らない事象が本番で確認されたため）
 async function fetchAllRowsByMonth(db) {
-  const rows = []
+  const ranges = []
   const now = new Date()
   let y = 2025
   let m = 1
@@ -44,15 +44,20 @@ async function fetchAllRowsByMonth(db) {
     let ny = y
     let nm = m + 1
     if (nm > 12) { nm = 1; ny += 1 }
-    const end = `${ny}-${String(nm).padStart(2, '0')}-01`
-    const r = await db.execute({
-      sql: 'SELECT * FROM training WHERE date >= ? AND date < ? ORDER BY date ASC, time ASC',
-      args: [start, end],
-    })
-    rows.push(...(r.rows || []))
+    ranges.push([start, `${ny}-${String(nm).padStart(2, '0')}-01`])
     m += 1
     if (m > 12) { m = 1; y += 1 }
   }
+  const results = await Promise.all(
+    ranges.map(([start, end]) =>
+      db.execute({
+        sql: 'SELECT * FROM training WHERE date >= ? AND date < ? ORDER BY date ASC, time ASC',
+        args: [start, end],
+      })
+    )
+  )
+  const rows = []
+  for (const r of results) rows.push(...(r.rows || []))
   return rows
 }
 

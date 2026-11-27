@@ -13,7 +13,7 @@ export default async function handler(req, res) {
     for (const t of TABLES) {
       if (t === 'training') {
         // training は一括読みで応答が返らない事象があるため月ごとに区切って読む
-        const rows = []
+        const ranges = []
         const now = new Date()
         let y = 2025
         let m = 1
@@ -22,15 +22,20 @@ export default async function handler(req, res) {
           let ny = y
           let nm = m + 1
           if (nm > 12) { nm = 1; ny += 1 }
-          const end = `${ny}-${String(nm).padStart(2, '0')}-01`
-          const r = await db.execute({
-            sql: 'SELECT * FROM training WHERE date >= ? AND date < ? ORDER BY date ASC, time ASC',
-            args: [start, end],
-          })
-          rows.push(...(r.rows || []))
+          ranges.push([start, `${ny}-${String(nm).padStart(2, '0')}-01`])
           m += 1
           if (m > 12) { m = 1; y += 1 }
         }
+        const results = await Promise.all(
+          ranges.map(([start, end]) =>
+            db.execute({
+              sql: 'SELECT * FROM training WHERE date >= ? AND date < ? ORDER BY date ASC, time ASC',
+              args: [start, end],
+            })
+          )
+        )
+        const rows = []
+        for (const r of results) rows.push(...(r.rows || []))
         out[t] = rows
         continue
       }
