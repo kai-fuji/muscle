@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import { api } from '../lib/client'
 
 function MiniChart({ rows, valueKey, color, unit }) {
@@ -68,6 +69,7 @@ export default function Analysis() {
 
   return (
     <Layout>
+      <BackToBrowse />
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <span className="ribbon text-sm mb-3">リーンバルク分析</span>
         <p className="text-sm font-bold mb-1">{verdict}</p>

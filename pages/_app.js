@@ -11,7 +11,7 @@ export default function App({ Component, pageProps }) {
         <meta name="theme-color" content="#ffffff" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/api/icon/180.png?v=1" />
-        <title>筋トレ・食事記録 v3</title>
+        <title>筋トレ・食事記録</title>
       </Head>
       <Component {...pageProps} />
     </>

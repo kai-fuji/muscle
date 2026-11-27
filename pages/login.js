@@ -28,7 +28,7 @@ export default function Login() {
         onSubmit={submit}
         className="bg-white rounded-[22px] shadow-sm border border-black/5 p-6 w-full max-w-sm"
       >
-        <h1 className="text-xl font-extrabold mb-1">筋トレ・食事記録 v3</h1>
+        <h1 className="text-xl font-extrabold mb-1">筋トレ・食事記録</h1>
         <p className="text-sm text-slate-500 mb-4">パスワードを入力してください</p>
         <input
           type="password"

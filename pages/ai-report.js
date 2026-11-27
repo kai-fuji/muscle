@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState} from 'react'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import { api, todayStr} from '../lib/client'
 
 // AI解析（v1 ai-report の構成をプレビュー確定仕様で移植）
@@ -237,6 +238,7 @@ const miniBtnCls = 'text-xs font-bold text-slate-400 border border-black/10 roun
 
 return (
 <Layout>
+      <BackToBrowse />
 <div className={cardCls}>
 <span className="ribbon text-sm mb-3">AI解析レポート</span>
 

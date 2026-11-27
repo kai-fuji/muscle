@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import { api } from '../lib/client'
 
 const CATEGORIES = ['胸', '肩', '腕', '背中', '脚', '腹筋', 'その他']
@@ -44,6 +45,7 @@ export default function Exercises() {
 
   return (
     <Layout>
+      <BackToBrowse />
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <span className="ribbon text-sm mb-3">種目を追加</span>
         <form onSubmit={submit} className="flex gap-2 text-sm">

@@ -134,7 +134,7 @@ export default function TimerWidget() {
           ensureAudio()
           setExpanded(true)
         }}
-        className="fixed bottom-24 right-4 z-40 w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-800 to-black text-white shadow-2xl flex items-center justify-center text-2xl"
+        className="fixed bottom-24 right-4 z-40 w-14 h-14 rounded-2xl bg-white border border-black/5 text-[#34c759] shadow-2xl flex items-center justify-center text-2xl"
         aria-label="タイマーを開く"
       >
         ⏱
@@ -143,22 +143,22 @@ export default function TimerWidget() {
   }
 
   return (
-    <div className="fixed bottom-24 right-4 z-40 w-72 bg-gradient-to-br from-slate-800 to-black text-white rounded-3xl shadow-2xl p-4">
+    <div className="fixed bottom-24 right-4 z-40 w-72 bg-white text-[#1c1c1e] border border-black/5 rounded-3xl shadow-2xl p-4">
       <div className="flex justify-between items-center mb-3">
         <span className="font-extrabold">タイマー</span>
-        <button onClick={() => setExpanded(false)} className="text-slate-300 text-xl font-bold px-1">×</button>
+        <button onClick={() => setExpanded(false)} className="text-slate-400 text-xl font-bold px-1">×</button>
       </div>
 
       <div className="flex gap-2 mb-4">
         <button
           onClick={() => setMode('interval')}
-          className={`flex-1 rounded-xl py-2 text-sm font-bold border-2 ${mode === 'interval' ? 'bg-sleep-blue border-sleep-blue text-white' : 'border-slate-600 text-slate-300'}`}
+          className={`flex-1 rounded-xl py-2 text-sm font-bold ${mode === 'interval' ? 'bg-[#34c759] text-white' : 'bg-[#f2f2f7] text-slate-500'}`}
         >
           インターバル
         </button>
         <button
           onClick={() => setMode('tempo')}
-          className={`flex-1 rounded-xl py-2 text-sm font-bold border-2 ${mode === 'tempo' ? 'bg-sleep-blue border-sleep-blue text-white' : 'border-slate-600 text-slate-300'}`}
+          className={`flex-1 rounded-xl py-2 text-sm font-bold ${mode === 'tempo' ? 'bg-[#34c759] text-white' : 'bg-[#f2f2f7] text-slate-500'}`}
         >
           テンポ
         </button>
@@ -166,7 +166,7 @@ export default function TimerWidget() {
 
       {mode === 'interval' ? (
         <div>
-          <label className="block text-xs text-slate-300 mb-1">インターバル時間</label>
+          <label className="block text-xs text-slate-400 mb-1">インターバル時間</label>
           <select
             value={intervalTime}
             onChange={(e) => {
@@ -174,13 +174,13 @@ export default function TimerWidget() {
               setIntervalTime(v)
               if (!intervalRunning) setRemaining(v)
             }}
-            className="w-full bg-slate-900 border-2 border-slate-600 rounded-xl px-3 py-2 mb-3 text-white"
+            className="w-full bg-white border border-black/10 rounded-xl px-3 py-2 mb-3 text-[#1c1c1e]"
           >
             {[30, 45, 60, 90, 120, 180].map((s) => (
               <option key={s} value={s}>{s}秒</option>
             ))}
           </select>
-          <div className="text-6xl font-extrabold text-center text-sleep-cyan mb-4">{formatTime(remaining)}</div>
+          <div className="text-6xl font-extrabold text-center text-[#34c759] mb-4">{formatTime(remaining)}</div>
           <div className="flex gap-2">
             {!intervalRunning ? (
               <button
@@ -189,12 +189,12 @@ export default function TimerWidget() {
                   if (remaining <= 0) setRemaining(intervalTime)
                   setIntervalRunning(true)
                 }}
-                className="flex-1 bg-sleep-blue rounded-xl py-2.5 font-bold"
+                className="flex-1 bg-[#34c759] text-white rounded-xl py-2.5 font-bold"
               >
                 スタート
               </button>
             ) : (
-              <button onClick={() => setIntervalRunning(false)} className="flex-1 bg-sleep-orange rounded-xl py-2.5 font-bold">
+              <button onClick={() => setIntervalRunning(false)} className="flex-1 bg-[#ff9500] text-white rounded-xl py-2.5 font-bold">
                 一時停止
               </button>
             )}
@@ -203,7 +203,7 @@ export default function TimerWidget() {
                 setIntervalRunning(false)
                 setRemaining(intervalTime)
               }}
-              className="flex-1 bg-slate-600 rounded-xl py-2.5 font-bold"
+              className="flex-1 bg-[#e5e5ea] text-[#1c1c1e] rounded-xl py-2.5 font-bold"
             >
               リセット
             </button>
@@ -211,17 +211,17 @@ export default function TimerWidget() {
         </div>
       ) : (
         <div>
-          <label className="block text-xs text-slate-300 mb-1">テンポ（間隔秒）</label>
+          <label className="block text-xs text-slate-400 mb-1">テンポ（間隔秒）</label>
           <select
             value={tempoInterval}
             onChange={(e) => setTempoInterval(parseInt(e.target.value, 10))}
-            className="w-full bg-slate-900 border-2 border-slate-600 rounded-xl px-3 py-2 mb-3 text-white"
+            className="w-full bg-white border border-black/10 rounded-xl px-3 py-2 mb-3 text-[#1c1c1e]"
           >
             {[1, 2, 3, 4].map((s) => (
               <option key={s} value={s}>{s}秒</option>
             ))}
           </select>
-          <div className="text-6xl font-extrabold text-center text-sleep-orange mb-4">{tempoCount}</div>
+          <div className="text-6xl font-extrabold text-center text-[#ff9500] mb-4">{tempoCount}</div>
           <div className="flex gap-2">
             {!tempoRunning ? (
               <button
@@ -230,12 +230,12 @@ export default function TimerWidget() {
                   beep(ctx, 990, 0.08)
                   setTempoRunning(true)
                 }}
-                className="flex-1 bg-sleep-blue rounded-xl py-2.5 font-bold"
+                className="flex-1 bg-[#34c759] text-white rounded-xl py-2.5 font-bold"
               >
                 スタート
               </button>
             ) : (
-              <button onClick={() => setTempoRunning(false)} className="flex-1 bg-sleep-orange rounded-xl py-2.5 font-bold">
+              <button onClick={() => setTempoRunning(false)} className="flex-1 bg-[#ff9500] text-white rounded-xl py-2.5 font-bold">
                 停止
               </button>
             )}
@@ -244,7 +244,7 @@ export default function TimerWidget() {
                 setTempoRunning(false)
                 setTempoCount(0)
               }}
-              className="flex-1 bg-slate-600 rounded-xl py-2.5 font-bold"
+              className="flex-1 bg-[#e5e5ea] text-[#1c1c1e] rounded-xl py-2.5 font-bold"
             >
               リセット
             </button>

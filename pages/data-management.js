@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import { api } from '../lib/client'
 
 // v1のデータ管理＋インポートを移植: JSONエクスポート（バックアップ）と復元
@@ -54,6 +55,7 @@ export default function DataManagement() {
 
   return (
     <Layout>
+      <BackToBrowse />
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <span className="ribbon text-sm mb-3">データエクスポート</span>
         <p className="text-sm text-slate-500 mb-3">

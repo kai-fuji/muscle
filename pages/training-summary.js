@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import { api } from '../lib/client'
 import { getTheme, loadThemeId } from '../lib/themes'
 
@@ -90,6 +91,7 @@ export default function TrainingSummary() {
   if (!model || model.days.length === 0) {
     return (
       <Layout>
+      <BackToBrowse />
         <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-6 text-center text-slate-400">
           トレーニング記録がありません
         </div>
@@ -122,6 +124,7 @@ export default function TrainingSummary() {
 
   return (
     <Layout>
+      <BackToBrowse />
       {/* 日付ナビ */}
       <div className="flex items-center justify-between mb-3">
         <button

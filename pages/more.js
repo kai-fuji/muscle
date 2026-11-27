@@ -2,37 +2,135 @@ import Link from 'next/link'
 import ThemeSwitcher from '../components/ThemeSwitcher'
 import Layout from '../components/Layout'
 
+// ブラウズ（プレビュー準拠：白カード＋色付き丸アイコンの行リスト／背景テーマカード）
+// アイコンは白抜き17px線画SVG、丸は直径30px
+const P = {
+  width: 17,
+  height: 17,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: '#fff',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+}
+
 const LINKS = [
-  { href: '/exercises', label: '種目マスター', desc: '種目の追加・削除' },
-  { href: '/analysis', label: '分析', desc: 'リーンバルク分析（体重・除脂肪体重・体脂肪率）' },
-  { href: '/ai-report', label: 'AI解析', desc: '記録からAI用プロンプトを生成' },
-  { href: '/training-summary', label: 'トレーニングまとめ', desc: 'SNS投稿用のサマリー' },
-  { href: '/data-management', label: 'データ管理', desc: 'バックアップ（JSON）と復元' },
+  {
+    href: '/inbody',
+    label: 'InBody',
+    desc: 'InBody測定の記録と推移',
+    color: '#ff2d55',
+    icon: (
+      <svg {...P}>
+        <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+        <path d="M12 15.5l4.2-4.7" />
+        <circle cx="12" cy="15.5" r="1.3" />
+      </svg>
+    ),
+  },
+  {
+    href: '/exercises',
+    label: '種目マスター',
+    desc: '種目の追加・削除',
+    color: '#7ac70c',
+    icon: (
+      <svg {...P}>
+        <path d="M6.5 6.5v11M3.8 9v6M17.5 6.5v11M20.2 9v6M6.5 12h11" />
+      </svg>
+    ),
+  },
+  {
+    href: '/analysis',
+    label: '分析',
+    desc: 'リーンバルク分析（体重・除脂肪体重・体脂肪率）',
+    color: '#af52de',
+    icon: (
+      <svg {...P}>
+        <path d="M4 4v16h16" />
+        <path d="M8.5 16v-5M12.5 16V8M16.5 16v-8" strokeWidth="2.6" />
+      </svg>
+    ),
+  },
+  {
+    href: '/ai-report',
+    label: 'AI解析',
+    desc: '記録からAI用プロンプトを生成',
+    color: '#32ade6',
+    icon: (
+      <svg {...P}>
+        <path d="M12 4l1.6 4.4L18 10l-4.4 1.6L12 16l-1.6-4.4L6 10l4.4-1.6z" />
+        <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" strokeWidth="1.6" />
+      </svg>
+    ),
+  },
+  {
+    href: '/training-summary',
+    label: 'トレーニングまとめ',
+    desc: 'SNS投稿用のサマリー',
+    color: '#ff9500',
+    icon: (
+      <svg {...P}>
+        <path d="M7 3.5h7.5L19 8v12.5H7z" />
+        <path d="M14 3.5V8.5H19" />
+        <path d="M9.8 13h4.4M9.8 16.5h4.4" />
+      </svg>
+    ),
+  },
+  {
+    href: '/data-management',
+    label: 'データ管理',
+    desc: 'バックアップ（JSON）と復元',
+    color: '#8e8e93',
+    icon: (
+      <svg {...P}>
+        <ellipse cx="12" cy="5.8" rx="7" ry="2.8" />
+        <path d="M5 5.8v12.4c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V5.8" />
+        <path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8" />
+      </svg>
+    ),
+  },
 ]
 
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
+
 export default function More() {
+  const now = new Date()
+  const dateLabel = `${now.getMonth() + 1}月${now.getDate()}日（${WEEKDAYS[now.getDay()]}）`
   return (
     <Layout>
-      <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
-        <span className="ribbon text-sm mb-3">背景テーマ</span>
-        <p className="text-sm text-slate-400 mb-3">気分に合わせて背景のグラデーションを切り替えられます。</p>
-        <ThemeSwitcher />
-      </div>
-      <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4">
-        <span className="ribbon text-sm mb-3">その他の機能</span>
-        <ul className="divide-y">
+      <p className="text-[13px] text-[#8e8e93] font-semibold">{dateLabel}</p>
+      <h1 className="text-[34px] leading-tight font-extrabold tracking-tight text-[#1c1c1e] mb-4">ブラウズ</h1>
+
+      <div className="bg-white rounded-[20px] shadow-sm border border-black/5 px-4 py-1 mb-4">
+        <ul className="divide-y divide-black/5">
           {LINKS.map((l) => (
             <li key={l.href}>
-              <Link href={l.href} className="py-3 flex items-center gap-2">
-                <span className="flex-1">
-                  <span className="font-bold block">{l.label}</span>
-                  <span className="text-sm text-slate-400">{l.desc}</span>
+              <Link href={l.href} className="flex items-center gap-3 min-h-[52px] py-[11px]">
+                <span
+                  className="w-[30px] h-[30px] rounded-full flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: l.color }}
+                >
+                  {l.icon}
                 </span>
-                <span className="text-slate-300 font-bold">›</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-base font-medium text-[#1c1c1e]">{l.label}</span>
+                  <span className="block text-xs text-[#8e8e93]">{l.desc}</span>
+                </span>
+                <span className="text-[#c7c7cc] text-xl font-bold">›</span>
               </Link>
             </li>
           ))}
         </ul>
+      </div>
+
+      <div className="bg-white rounded-[20px] shadow-sm border border-black/5 p-4">
+        <div className="flex items-center gap-2 mb-1">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#ff2d55]" />
+          <span className="font-bold text-[#1c1c1e]">背景テーマ</span>
+        </div>
+        <p className="text-sm text-slate-400 mb-3">背景のグラデーションを10種から選べます。</p>
+        <ThemeSwitcher />
       </div>
     </Layout>
   )
