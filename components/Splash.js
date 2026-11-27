@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 // 起動スプラッシュ（Xアプリ風：白背景の中央に腕ロゴだけを静かに表示）
 // - アイコン全体ではなく、腕のモチーフだけを抜き出して中央に置く（/api/icon/logo.png）
+// - 出現時はロゴが0.7秒かけてふわっとフェードインする（拡大はしない）
 // - 拡大アニメーションは付けない（本人の希望）。大きさと位置はiOS起動画像と揃えてあり、
 //   起動画像→スプラッシュ→アプリ画面が境目なくつながる。消えるときは0.8秒かけてゆっくりフェード
 // - 初回マウント時だけ表示する（画面遷移や復帰では出ない）
@@ -45,8 +46,18 @@ export default function Splash() {
       }}
       aria-hidden="true"
     >
+      <style>{`
+        @keyframes splash-logo-in {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+      `}</style>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/api/icon/logo.png" alt="" style={{ width: '36vw', maxWidth: 170, height: 'auto' }} />
+      <img
+        src="/api/icon/logo.png"
+        alt=""
+        style={{ width: '36vw', maxWidth: 170, height: 'auto', animation: 'splash-logo-in 0.7s ease-out both' }}
+      />
     </div>
   )
 }
