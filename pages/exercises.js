@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import Layout from '../components/Layout'
 import BackToBrowse from '../components/BackToBrowse'
+import Cat from '../components/Cat'
 import { api } from '../lib/client'
 
 const CATEGORIES = ['胸', '肩', '腕', '背中', '脚', '腹筋', 'その他']
+const CARD = 'bg-white rounded-[20px] shadow-sm border border-black/5 p-4 mb-3'
+const INP = 'bg-[#f2f2f7] rounded-[10px] px-3 py-2.5 text-[15px] outline-none'
 
 export default function Exercises() {
   const [rows, setRows] = useState([])
@@ -46,28 +49,30 @@ export default function Exercises() {
   return (
     <Layout>
       <BackToBrowse />
-      <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
-        <span className="ribbon text-sm mb-3">種目を追加</span>
-        <form onSubmit={submit} className="flex gap-2 text-sm">
-          <input className="flex-1 border rounded-2xl px-3 py-2" placeholder="種目名" value={name} onChange={(e) => setName(e.target.value)} />
-          <select className="border rounded-2xl px-3 py-2" value={category} onChange={(e) => setCategory(e.target.value)}>
+      <h1 className="text-[34px] leading-tight font-extrabold tracking-tight text-[#1c1c1e] mb-4">種目マスター</h1>
+
+      <div className={CARD}>
+        <Cat color="#7ac70c">種目を追加</Cat>
+        <form onSubmit={submit} className="flex flex-wrap gap-2">
+          <input className={`${INP} flex-1 min-w-[140px]`} placeholder="種目名" value={name} onChange={(e) => setName(e.target.value)} />
+          <select className={`${INP} w-auto`} value={category} onChange={(e) => setCategory(e.target.value)}>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
-          <button type="submit" className="bg-gradient-to-r from-sleep-blue to-sleep-deep text-white font-bold rounded-2xl px-4">追加</button>
+          <button type="submit" className="bg-[#34c759] text-white font-semibold rounded-xl px-[18px] py-2.5">追加</button>
         </form>
-        {message && <p className="text-sm text-sleep-coral mt-2">{message}</p>}
+        {message && <p className="text-sm text-[#ff3b30] mt-2">{message}</p>}
       </div>
 
-      <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4">
-        <span className="ribbon text-sm mb-3">種目マスター（{rows.length}件）</span>
-        <ul className="divide-y">
+      <div className={CARD}>
+        <Cat color="#7ac70c">種目マスター（{rows.length}件）</Cat>
+        <ul className="divide-y divide-black/5">
           {rows.map((r) => (
-            <li key={r.name} className="py-2 flex items-center gap-2 text-sm">
-              <span className="font-bold flex-1">{r.name}</span>
-              <span className="text-xs bg-sleep-sky/20 text-sleep-deep rounded-full px-2 py-0.5 font-bold">{r.category || 'その他'}</span>
-              <button onClick={() => remove(r.name)} className="text-sleep-coral font-bold px-2">削除</button>
+            <li key={r.name} className="py-[11px] flex items-center gap-2">
+              <span className="flex-1 font-medium">{r.name}</span>
+              <span className="text-xs bg-[#f2f2f7] text-slate-500 rounded-lg px-2 py-0.5 font-semibold">{r.category || 'その他'}</span>
+              <button onClick={() => remove(r.name)} className="text-[#ff3b30] text-[13px] font-semibold px-1">削除</button>
             </li>
           ))}
           {rows.length === 0 && <li className="py-6 text-center text-slate-400">種目がありません</li>}

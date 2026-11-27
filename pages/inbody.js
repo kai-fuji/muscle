@@ -10,6 +10,7 @@ import {
 } from 'chart.js'
 import { Line } from 'react-chartjs-2'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import { api, todayStr } from '../lib/client'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
@@ -214,6 +215,7 @@ export default function Inbody() {
 
   return (
     <Layout>
+      <BackToBrowse />
       <div className={cardCls}>
         <span className="ribbon text-sm mb-3">InBodyを記録</span>
         <form onSubmit={submit} className="grid grid-cols-2 gap-2 text-sm">

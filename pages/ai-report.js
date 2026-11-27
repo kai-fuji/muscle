@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState} from 'react'
 import Layout from '../components/Layout'
 import BackToBrowse from '../components/BackToBrowse'
+import Cat from '../components/Cat'
 import { api, todayStr} from '../lib/client'
 
 // AI解析（v1 ai-report の構成をプレビュー確定仕様で移植）
@@ -9,7 +10,7 @@ import { api, todayStr} from '../lib/client'
 // InBodyは項目ごと（部位別含む）に選択でき、それぞれ全選択/全解除つき
 // - プロンプトは選択に応じてライブ生成され、文字数を表示。コピーボタンは常時表示
 
-const ACCENT = '#5ac8fa'
+const ACCENT = '#32ade6'
 
 const PERIODS = [
 { days: 7, label: '直近7日'},
@@ -231,18 +232,19 @@ return next
 })
 
 const chipCls = (active) =>
-`rounded-full px-3.5 py-1.5 text-sm font-bold ${active? 'text-white shadow-sm': 'bg-black/5 text-slate-500'}`
+`rounded-full px-3.5 py-2 text-sm font-semibold ${active? 'text-white shadow-sm': 'bg-[#f2f2f7] text-slate-600'}`
 const chipStyle = (active) => (active? { background: ACCENT}: undefined)
-const cardCls = 'bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4'
-const miniBtnCls = 'text-xs font-bold text-slate-400 border border-black/10 rounded-full px-2.5 py-1'
+const cardCls = 'bg-white rounded-[20px] shadow-sm border border-black/5 p-4 mb-3'
+const miniBtnCls = 'text-xs font-semibold text-[#32ade6] bg-[#f2f2f7] rounded-lg px-2.5 py-1'
 
 return (
 <Layout>
       <BackToBrowse />
+<h1 className="text-[34px] leading-tight font-extrabold tracking-tight text-[#1c1c1e] mb-4">AI解析</h1>
 <div className={cardCls}>
-<span className="ribbon text-sm mb-3">AI解析レポート</span>
+<Cat color="#32ade6">AI解析レポート</Cat>
 
-<div className="text-xs text-slate-400 font-bold mb-1.5">データ期間</div>
+<div className="text-[13px] text-slate-500 font-bold mb-1.5">データ期間</div>
 <div className="flex flex-wrap gap-1.5 mb-4">
 {PERIODS.map((p) => (
 <button key={p.label} onClick={() => setPeriod(p.days)} className={chipCls(period === p.days)} style={chipStyle(period === p.days)}>
@@ -251,7 +253,7 @@ return (
 ))}
 </div>
 
-<div className="text-xs text-slate-400 font-bold mb-1.5">分析タイプ</div>
+<div className="text-[13px] text-slate-500 font-bold mb-1.5">分析タイプ</div>
 <div className="flex flex-wrap gap-1.5">
 {TYPES.map((t) => (
 <button key={t} onClick={() => setType(t)} className={chipCls(type === t)} style={chipStyle(type === t)}>
@@ -262,10 +264,10 @@ return (
 </div>
 
 <div className={cardCls}>
-<span className="ribbon text-sm mb-3">プロンプトに含めるデータ</span>
+<Cat color="#32ade6">プロンプトに含めるデータ</Cat>
 
-<div className="text-xs text-slate-400 font-bold mb-1">基本データ</div>
-<label className="flex items-center gap-2 py-1.5 text-sm cursor-pointer">
+<div className="text-[13px] text-slate-500 font-bold mb-1">基本データ</div>
+<label className="flex items-center gap-2 py-2.5 min-h-[44px] text-sm cursor-pointer">
 <input
 type="checkbox"
 className="w-5 h-5"
@@ -276,7 +278,7 @@ onChange={(e) => setIncludeBody(e.target.checked)}
 <span className="font-semibold">体重・体脂肪</span>
 <span className="ml-auto text-xs text-slate-400">{bodyCount}件</span>
 </label>
-<label className="flex items-center gap-2 py-1.5 text-sm cursor-pointer">
+<label className="flex items-center gap-2 py-2.5 min-h-[44px] text-sm cursor-pointer">
 <input
 type="checkbox"
 className="w-5 h-5"
@@ -289,7 +291,7 @@ onChange={(e) => setIncludeNutrition(e.target.checked)}
 </label>
 
 <div className="flex items-center justify-between mt-4 mb-1">
-<span className="text-xs text-slate-400 font-bold">トレーニング（種目ごと）</span>
+<span className="text-[13px] text-slate-500 font-bold">トレーニング（種目ごと）</span>
 <span className="flex gap-1.5">
 <button className={miniBtnCls} onClick={() => setSelExercises(new Set(exerciseNames))}>全選択</button>
 <button className={miniBtnCls} onClick={() => setSelExercises(new Set())}>全解除</button>
@@ -297,7 +299,7 @@ onChange={(e) => setIncludeNutrition(e.target.checked)}
 </div>
 {!data && <p className="text-sm text-slate-400 py-2">データを読み込み中…</p>}
 {exerciseNames.map((name) => (
-<label key={name} className="flex items-center gap-2 py-1.5 text-sm cursor-pointer">
+<label key={name} className="flex items-center gap-2 py-2.5 min-h-[44px] text-sm cursor-pointer">
 <input
 type="checkbox"
 className="w-5 h-5 shrink-0"
@@ -311,14 +313,14 @@ onChange={() => toggleSet(setSelExercises)(name)}
 ))}
 
 <div className="flex items-center justify-between mt-4 mb-1">
-<span className="text-xs text-slate-400 font-bold">InBody（項目ごと）</span>
+<span className="text-[13px] text-slate-500 font-bold">InBody（項目ごと）</span>
 <span className="flex gap-1.5">
 <button className={miniBtnCls} onClick={() => setSelIb(new Set(IB_FIELDS.map((f) => f.k)))}>全選択</button>
 <button className={miniBtnCls} onClick={() => setSelIb(new Set())}>全解除</button>
 </span>
 </div>
 {IB_FIELDS.map((f) => (
-<label key={f.k} className="flex items-center gap-2 py-1.5 text-sm cursor-pointer">
+<label key={f.k} className="flex items-center gap-2 py-2.5 min-h-[44px] text-sm cursor-pointer">
 <input
 type="checkbox"
 className="w-5 h-5 shrink-0"
@@ -332,15 +334,15 @@ onChange={() => toggleSet(setSelIb)(f.k)}
 </div>
 
 <div className={cardCls}>
-<span className="ribbon text-sm mb-3">プロンプト プレビュー（{prompt.length.toLocaleString()}文字）</span>
-<textarea className="w-full border rounded-2xl p-3 text-xs h-64" readOnly value={prompt} placeholder="データを読み込み中…" />
+<Cat color="#32ade6">プロンプト プレビュー（{prompt.length.toLocaleString()}文字）</Cat>
+<textarea className="w-full bg-[#f2f2f7] rounded-xl p-3 text-xs font-mono min-h-[220px] outline-none" readOnly value={prompt} placeholder="データを読み込み中…" />
 <button
 onClick={copy}
-className="w-full mt-2 bg-gradient-to-r from-sleep-teal to-sleep-blue text-white font-bold rounded-2xl py-2.5"
+className="w-full mt-2 bg-[#34c759] text-white font-semibold rounded-xl py-[11px]"
 >
 プロンプトをコピー
 </button>
-{message && <p className="text-sm text-slate-600 mt-2">{message}</p>}
+{message && <p className="text-sm text-[#248a3d] mt-2">{message}</p>}
 </div>
 </Layout>
 )
