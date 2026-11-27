@@ -5,65 +5,49 @@ import { useEffect, useRef, useState } from 'react'
 // - テンポ: 設定間隔（1〜4秒）ごとにビープ＋カウント表示
 // - Wake Lock: 動作中は画面が消えないようにする
 // バックグラウンド対策（ホーム画面追加のPWAで別アプリに切り替えても鳴らし続けるため）:
-// - 時刻ベース計算: 終了時刻を絶対時刻で持ち、表示は Date.now() から逆算する。
-//   JSタイマーが間引かれても、戻ってきたときに正しい残り時間に追いつく。
-// - ビープの先行スケジュール: インターバルのビープは開始時点で全て AudioContext の
-//   タイムラインに予約する。テンポは約6秒先まで予約し続ける。予約済みの音は
-//   JSが止まっても再生される。
-// - 無音ループ再生: タイマー動作中だけ <audio> で無音トラックをループ再生し、
-//   iOSに「音声再生中のアプリ」として扱わせて音声セッションを維持する。
-// 音は Web Audio API で生成（音源ファイル不要）。初回タップで AudioContext を解禁する。
+// - ビープ音は Web Audio ではなく、音のパターンを丸ごと合成した音声ファイル（WAV）を
+//   <audio> で再生する。音楽アプリと同じ「メディア再生」になるため、iOS が
+//   バックグラウンドでも再生を続ける（Web Audio の音は裏に回ると止められる）。
+// - インターバルは残り時間ぶんのパターンを1本作って再生する。
+// - テンポは拍を並べた長いパターンを作って再生し、終わったら再生し直す。
+// - カウント表示は Date.now() からの時刻計算（JSが間引かれても戻れば追いつく）。
 
-function beepAt(ctx, freq, duration, atCtxTime) {
-  const osc = ctx.createOscillator()
-  const gain = ctx.createGain()
-  osc.type = 'sine'
-  osc.frequency.value = freq
-  gain.gain.setValueAtTime(0.0001, atCtxTime)
-  gain.gain.exponentialRampToValueAtTime(0.4, atCtxTime + 0.01)
-  gain.gain.exponentialRampToValueAtTime(0.0001, atCtxTime + duration)
-  osc.connect(gain)
-  gain.connect(ctx.destination)
-  osc.start(atCtxTime)
-  osc.stop(atCtxTime + duration + 0.05)
-  return osc
-}
+const SAMPLE_RATE = 8000
 
-function beep(ctx, freq = 880, duration = 0.12) {
-  if (!ctx) return null
-  return beepAt(ctx, freq, duration, ctx.currentTime)
-}
-
-// 1秒分の無音WAV（データURI）を組み立てる
-let silentUri = null
-function getSilentUri() {
-  if (silentUri) return silentUri
-  const sampleRate = 8000
-  const numSamples = sampleRate
-  const buffer = new Uint8Array(44 + numSamples)
+// ビープのパターンをWAV（8bit PCM）の Blob URL として合成する
+// beeps: [{ at: 秒, freq: Hz, dur: 秒 }]
+function makePatternUrl(totalSec, beeps) {
+  const n = Math.ceil(totalSec * SAMPLE_RATE)
+  const data = new Uint8Array(n).fill(128)
+  for (const b of beeps) {
+    const start = Math.floor(b.at * SAMPLE_RATE)
+    const len = Math.floor(b.dur * SAMPLE_RATE)
+    for (let i = 0; i < len && start + i < n; i++) {
+      const t = i / SAMPLE_RATE
+      // 立ち上がり10ms＋指数減衰のエンベロープ（元のWeb Audio版に近い音）
+      const env = Math.min(1, t / 0.01) * Math.exp(-3 * (t / b.dur))
+      data[start + i] = 128 + Math.round(Math.sin(2 * Math.PI * b.freq * t) * 50 * env)
+    }
+  }
+  const buffer = new Uint8Array(44 + n)
   const view = new DataView(buffer.buffer)
   const writeStr = (off, s) => {
     for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i))
   }
   writeStr(0, 'RIFF')
-  view.setUint32(4, 36 + numSamples, true)
+  view.setUint32(4, 36 + n, true)
   writeStr(8, 'WAVEfmt ')
   view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true) // PCM
-  view.setUint16(22, 1, true) // mono
-  view.setUint32(24, sampleRate, true)
-  view.setUint32(28, sampleRate, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, SAMPLE_RATE, true)
+  view.setUint32(28, SAMPLE_RATE, true)
   view.setUint16(32, 1, true)
-  view.setUint16(34, 8, true) // 8bit
+  view.setUint16(34, 8, true)
   writeStr(36, 'data')
-  view.setUint32(40, numSamples, true)
-  for (let i = 0; i < numSamples; i++) view.setUint8(44 + i, 128) // 8bit PCMの無音は128
-  let bin = ''
-  buffer.forEach((b) => {
-    bin += String.fromCharCode(b)
-  })
-  silentUri = `data:audio/wav;base64,${btoa(bin)}`
-  return silentUri
+  view.setUint32(40, n, true)
+  buffer.set(data, 44)
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }))
 }
 
 function formatTime(sec) {
@@ -84,35 +68,44 @@ export default function TimerWidget() {
   const [tempoCount, setTempoCount] = useState(0)
   const [tempoRunning, setTempoRunning] = useState(false)
 
-  const audioRef = useRef(null)
-  const keeperRef = useRef(null) // 無音ループ再生用 <audio>
   const wakeLockRef = useRef(null)
+  const intervalAudioRef = useRef(null)
+  const tempoAudioRef = useRef(null)
+  const intervalUrlRef = useRef(null)
+  const tempoUrlRef = useRef(null)
   const endAtRef = useRef(null) // インターバル終了の絶対時刻(ms)
-  const intervalNodesRef = useRef([]) // 予約済みビープ（インターバル）
-  const tempoRef = useRef({ nextAt: 0, nodes: [], beatTimes: [], counted: 0, scheduler: null }) // テンポ予約管理
+  const tempoRef = useRef({ startStamp: 0, base: 0 }) // テンポの開始時刻と開始時点のカウント
 
-  function ensureAudio() {
-    if (!audioRef.current) {
-      const AC = window.AudioContext || window.webkitAudioContext
-      if (AC) audioRef.current = new AC()
+  function getAudio(which) {
+    const ref = which === 'interval' ? intervalAudioRef : tempoAudioRef
+    if (!ref.current) {
+      ref.current = new Audio()
+      ref.current.preload = 'auto'
     }
-    if (audioRef.current && audioRef.current.state === 'suspended') {
-      audioRef.current.resume()
-    }
-    if (!keeperRef.current) {
-      const a = new Audio(getSilentUri())
-      a.loop = true
-      a.preload = 'auto'
-      keeperRef.current = a
-    }
-    return audioRef.current
+    return ref.current
   }
 
-  function keeperPlay() {
-    if (keeperRef.current) keeperRef.current.play().catch(() => {})
+  function setPattern(which, url) {
+    const urlRef = which === 'interval' ? intervalUrlRef : tempoUrlRef
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    urlRef.current = url
+    const a = getAudio(which)
+    a.src = url
+    return a
   }
-  function keeperPause() {
-    if (keeperRef.current) keeperRef.current.pause()
+
+  function stopAudio(which) {
+    const ref = which === 'interval' ? intervalAudioRef : tempoAudioRef
+    if (ref.current) {
+      ref.current.pause()
+      ref.current.removeAttribute('src')
+      ref.current.load()
+    }
+    const urlRef = which === 'interval' ? intervalUrlRef : tempoUrlRef
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current)
+      urlRef.current = null
+    }
   }
 
   // Wake Lock（画面消灯防止）
@@ -136,66 +129,44 @@ export default function TimerWidget() {
   }
   const anyRunning = intervalRunning || tempoRunning
   useEffect(() => {
-    if (anyRunning) {
-      requestWakeLock()
-      keeperPlay()
-    } else {
-      releaseWakeLock()
-      keeperPause()
-    }
+    if (anyRunning) requestWakeLock()
+    else releaseWakeLock()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anyRunning])
   useEffect(() => {
-    // 画面が戻ってきたら、ロックを取り直し、表示を現在時刻に追いつかせる
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return
-      if (intervalRunning || tempoRunning) {
-        requestWakeLock()
-        if (audioRef.current && audioRef.current.state === 'suspended') audioRef.current.resume()
-      }
+      if (intervalRunning || tempoRunning) requestWakeLock()
       if (intervalRunning && endAtRef.current) {
         setRemaining(Math.max(Math.ceil((endAtRef.current - Date.now()) / 1000), 0))
+      }
+      if (tempoRunning) {
+        const t = tempoRef.current
+        setTempoCount(t.base + Math.floor((Date.now() - t.startStamp) / (tempoInterval * 1000)))
       }
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intervalRunning, tempoRunning])
+  }, [intervalRunning, tempoRunning, tempoInterval])
   useEffect(() => {
-    return () => {
-      releaseWakeLock()
-      keeperPause()
-    }
+    return () => releaseWakeLock()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // ===== インターバルタイマー（時刻ベース＋ビープ先行予約） =====
-  function cancelIntervalBeeps() {
-    intervalNodesRef.current.forEach((n) => {
-      try {
-        n.stop()
-      } catch (e) {}
-    })
-    intervalNodesRef.current = []
-  }
-
+  // ===== インターバルタイマー =====
   function startInterval() {
-    const ctx = ensureAudio()
     const startRemain = remaining <= 0 ? intervalTime : remaining
     if (remaining <= 0) setRemaining(intervalTime)
     endAtRef.current = Date.now() + startRemain * 1000
-    cancelIntervalBeeps()
-    if (ctx) {
-      const now = ctx.currentTime
-      const offset = (endAtRef.current - Date.now()) / 1000
-      // 残り4・3・2・1秒のビープと終了ビープを全て予約する
-      for (let k = 4; k >= 1; k--) {
-        if (offset - k > 0.05) {
-          intervalNodesRef.current.push(beepAt(ctx, 880, 0.1, now + offset - k))
-        }
-      }
-      intervalNodesRef.current.push(beepAt(ctx, 1320, 0.5, now + offset))
+    const beeps = []
+    for (let k = 4; k >= 1; k--) {
+      if (startRemain - k > 0) beeps.push({ at: startRemain - k, freq: 880, dur: 0.1 })
     }
+    beeps.push({ at: startRemain, freq: 1320, dur: 0.5 })
+    const a = setPattern('interval', makePatternUrl(startRemain + 0.7, beeps))
+    a.currentTime = 0
+    a.play().catch(() => {})
     setIntervalRunning(true)
   }
 
@@ -204,18 +175,18 @@ export default function TimerWidget() {
       setRemaining(Math.max(Math.ceil((endAtRef.current - Date.now()) / 1000), 0))
     }
     endAtRef.current = null
-    cancelIntervalBeeps()
+    stopAudio('interval')
     setIntervalRunning(false)
   }
 
   function resetInterval() {
     endAtRef.current = null
-    cancelIntervalBeeps()
+    stopAudio('interval')
     setIntervalRunning(false)
     setRemaining(intervalTime)
   }
 
-  // 表示の更新（250ms間隔で現在時刻から逆算。間引かれても表示は追いつく）
+  // 表示の更新（250ms間隔で現在時刻から逆算）
   useEffect(() => {
     if (!intervalRunning) return
     const id = setInterval(() => {
@@ -224,88 +195,72 @@ export default function TimerWidget() {
       setRemaining(Math.max(left, 0))
       if (left <= 0) {
         endAtRef.current = null
-        intervalNodesRef.current = []
+        stopAudio('interval')
         setIntervalRunning(false)
       }
     }, 250)
     return () => clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intervalRunning])
 
-  // ===== テンポタイマー（先行予約スケジューラ） =====
-  function cancelTempoBeeps() {
-    const t = tempoRef.current
-    if (t.scheduler) clearInterval(t.scheduler)
-    t.scheduler = null
-    t.nodes.forEach((n) => {
-      try {
-        n.stop()
-      } catch (e) {}
-    })
-    t.nodes = []
-    t.beatTimes = []
-  }
-
-  // ctx のタイムラインに約6秒先まで拍を予約し続ける。表示カウントは鳴った拍に追随する
-  function runTempoScheduler(ctx, interval) {
-    const t = tempoRef.current
-    t.nextAt = ctx.currentTime + interval
-    const schedule = () => {
-      const horizon = ctx.currentTime + 6
-      while (t.nextAt < horizon) {
-        t.nodes.push(beepAt(ctx, 990, 0.08, t.nextAt))
-        t.beatTimes.push(t.nextAt)
-        t.nextAt += interval
-      }
-      t.nodes = t.nodes.slice(-40)
-      let due = 0
-      while (t.beatTimes.length && t.beatTimes[0] <= ctx.currentTime) {
-        t.beatTimes.shift()
-        due++
-      }
-      if (due) {
-        t.counted += due
-        setTempoCount(t.counted)
-      }
-    }
-    schedule()
-    t.scheduler = setInterval(schedule, 500)
-  }
+  // ===== テンポタイマー =====
+  const TEMPO_BEATS = 180 // パターン1本に入れる拍数（終わったら再生し直す）
 
   function startTempo() {
-    const ctx = ensureAudio()
-    if (!ctx) {
-      setTempoRunning(true)
-      return
+    const t = tempoRef.current
+    t.base = tempoCount
+    t.startStamp = Date.now()
+    const beeps = []
+    for (let i = 0; i < TEMPO_BEATS; i++) {
+      beeps.push({ at: i * tempoInterval, freq: 990, dur: 0.08 })
     }
-    cancelTempoBeeps()
-    runTempoScheduler(ctx, tempoInterval)
-    setTempoRunning(true)
-  }
-
-  function restartTempo(interval) {
-    const ctx = ensureAudio()
-    cancelTempoBeeps()
-    if (!ctx) return
-    runTempoScheduler(ctx, interval)
+    const a = setPattern('tempo', makePatternUrl(TEMPO_BEATS * tempoInterval + 0.2, beeps))
+    a.onended = () => {
+      // パターンが終わったら、動作中なら最初から再生し直す（拍の時刻計算は継続）
+      if (tempoRef.current.startStamp) {
+        t.base = t.base + TEMPO_BEATS
+        t.startStamp = Date.now()
+        a.currentTime = 0
+        a.play().catch(() => {})
+      }
+    }
+    a.currentTime = 0
+    a.play().catch(() => {})
     setTempoRunning(true)
   }
 
   function stopTempo() {
-    cancelTempoBeeps()
+    tempoRef.current.startStamp = 0
+    const a = tempoAudioRef.current
+    if (a) a.onended = null
+    stopAudio('tempo')
     setTempoRunning(false)
   }
+
+  // テンポの表示カウント（時刻ベースで更新）
+  useEffect(() => {
+    if (!tempoRunning) return
+    const id = setInterval(() => {
+      const t = tempoRef.current
+      if (!t.startStamp) return
+      setTempoCount(t.base + Math.floor((Date.now() - t.startStamp) / (tempoInterval * 1000)))
+    }, 250)
+    return () => clearInterval(id)
+  }, [tempoRunning, tempoInterval])
 
   if (!expanded) {
     return (
       <button
-        onClick={() => {
-          ensureAudio()
-          setExpanded(true)
-        }}
-        className="fixed bottom-24 right-4 z-40 w-14 h-14 rounded-2xl bg-white border border-black/5 text-[#34c759] shadow-2xl flex items-center justify-center text-2xl"
+        onClick={() => setExpanded(true)}
+        className="fixed bottom-24 right-4 z-40 w-14 h-14 rounded-2xl bg-white border border-black/5 text-[#34c759] shadow-2xl flex items-center justify-center"
         aria-label="タイマーを開く"
       >
-        ⏱
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9.5 2.5h5" />
+          <path d="M12 2.5v3" />
+          <circle cx="12" cy="13.5" r="7.5" />
+          <path d="M12 9.8v3.7l2.6 1.7" />
+        </svg>
       </button>
     )
   }
@@ -372,7 +327,27 @@ export default function TimerWidget() {
             onChange={(e) => {
               const v = parseInt(e.target.value, 10)
               setTempoInterval(v)
-              if (tempoRunning) restartTempo(v)
+              if (tempoRunning) {
+                stopTempo()
+                setTimeout(() => {
+                  tempoRef.current.base = tempoCount
+                  tempoRef.current.startStamp = Date.now()
+                  const beeps = []
+                  for (let i = 0; i < TEMPO_BEATS; i++) beeps.push({ at: i * v, freq: 990, dur: 0.08 })
+                  const a = setPattern('tempo', makePatternUrl(TEMPO_BEATS * v + 0.2, beeps))
+                  a.onended = () => {
+                    if (tempoRef.current.startStamp) {
+                      tempoRef.current.base += TEMPO_BEATS
+                      tempoRef.current.startStamp = Date.now()
+                      a.currentTime = 0
+                      a.play().catch(() => {})
+                    }
+                  }
+                  a.currentTime = 0
+                  a.play().catch(() => {})
+                  setTempoRunning(true)
+                }, 0)
+              }
             }}
             className="w-full bg-white border border-black/10 rounded-xl px-3 py-2 mb-3 text-[#1c1c1e]"
           >
@@ -383,14 +358,7 @@ export default function TimerWidget() {
           <div className="text-6xl font-extrabold text-center text-[#ff9500] mb-4">{tempoCount}</div>
           <div className="flex gap-2">
             {!tempoRunning ? (
-              <button
-                onClick={() => {
-                  const ctx = ensureAudio()
-                  beep(ctx, 990, 0.08)
-                  startTempo()
-                }}
-                className="flex-1 bg-[#34c759] text-white rounded-xl py-2.5 font-bold"
-              >
+              <button onClick={startTempo} className="flex-1 bg-[#34c759] text-white rounded-xl py-2.5 font-bold">
                 スタート
               </button>
             ) : (
@@ -401,7 +369,7 @@ export default function TimerWidget() {
             <button
               onClick={() => {
                 stopTempo()
-                tempoRef.current.counted = 0
+                tempoRef.current.base = 0
                 setTempoCount(0)
               }}
               className="flex-1 bg-[#e5e5ea] text-[#1c1c1e] rounded-xl py-2.5 font-bold"
