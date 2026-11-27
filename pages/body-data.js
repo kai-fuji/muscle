@@ -181,12 +181,23 @@ export default function BodyData() {
     <Layout>
       <div className={cardCls}>
         <span className="ribbon text-sm mb-3">身体データを記録</span>
-        <form onSubmit={submit} className="grid grid-cols-3 gap-2 text-sm">
-          <input type="date" className="border rounded-2xl px-3 py-2" value={date} onChange={(e) => setDate(e.target.value)} />
-          <input className="border rounded-2xl px-3 py-2" placeholder="体重 kg" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-          <input className="border rounded-2xl px-3 py-2" placeholder="体脂肪率 %" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
-          <button type="submit" className="col-span-3 bg-gradient-to-r from-sleep-purple to-[#7d2ae8] text-white font-bold rounded-2xl py-2">保存する</button>
-          {message && <p className="col-span-3 text-slate-600">{message}</p>}
+        <form onSubmit={submit} className="text-sm">
+          <label className="block mb-2">
+            <span className="text-xs text-slate-400 font-bold">日付</span>
+            <input type="date" className="w-full border rounded-2xl px-3 py-2" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block min-w-0">
+              <span className="text-xs text-slate-400 font-bold">体重 kg</span>
+              <input className="w-full border rounded-2xl px-3 py-2" placeholder="例: 60.0" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+            </label>
+            <label className="block min-w-0">
+              <span className="text-xs text-slate-400 font-bold">体脂肪率 %</span>
+              <input className="w-full border rounded-2xl px-3 py-2" placeholder="例: 12.5" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
+            </label>
+          </div>
+          <button type="submit" className="w-full mt-3 bg-gradient-to-r from-sleep-purple to-[#7d2ae8] text-white font-bold rounded-2xl py-2">保存する</button>
+          {message && <p className="mt-2 text-slate-600">{message}</p>}
         </form>
       </div>
 

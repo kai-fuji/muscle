@@ -59,6 +59,15 @@ export default function Home() {
   const month = data?.month
   const todayN = data?.todayNutrition
 
+  // 前回記録との体重差（プレビューの「前日比」表示）
+  const prevDiff = (() => {
+    if (bodyRows.length < 2) return null
+    const last = bodyRows[bodyRows.length - 1]
+    const prev = bodyRows[bodyRows.length - 2]
+    if (last?.weight == null || prev?.weight == null) return null
+    return Math.round((last.weight - prev.weight) * 10) / 10
+  })()
+
   return (
     <Layout>
       <Link href="/body-data" className="block bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-5">
@@ -75,6 +84,11 @@ export default function Home() {
               {latest.body_fat_percentage != null && (
                 <div className="text-lg font-bold text-slate-600">体脂肪率 {latest.body_fat_percentage}%</div>
               )}
+              {prevDiff != null && (
+                <div className="text-sm font-bold text-slate-400">
+                  前日比 {prevDiff > 0 ? '+' : ''}{prevDiff.toFixed(1)}kg
+                </div>
+              )}
             </>
           ) : (
             <div className="text-lg font-bold mt-2">まだ記録がありません</div>
@@ -87,8 +101,12 @@ export default function Home() {
         )}
       </Link>
 
-      <span className="ribbon text-sm mb-2">今月のサマリー</span>
-      <div className="grid grid-cols-3 gap-2 mb-4">
+      <Link href="/analysis" className="block mb-4">
+        <div className="flex items-center justify-between mb-2">
+          <span className="ribbon text-sm">今月のサマリー</span>
+          <span className="text-slate-300 font-bold">›</span>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
         <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-3 text-center">
           <div className="text-xs text-slate-400 font-bold">体重変化</div>
           <div className="text-xl font-extrabold">
@@ -103,7 +121,8 @@ export default function Home() {
           <div className="text-xs text-slate-400 font-bold">トレーニング</div>
           <div className="text-xl font-extrabold">{month?.trainingDays ?? 0}<span className="text-xs"> 日</span></div>
         </div>
-      </div>
+        </div>
+      </Link>
 
       <span className="ribbon text-sm mb-2">今日の栄養</span>
       <Link href="/nutrition" className="block bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
