@@ -1,0 +1,237 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Tooltip,
+  Legend,
+} from 'chart.js'
+import { Line } from 'react-chartjs-2'
+import Layout from '../components/Layout'
+import { api, todayStr } from '../lib/client'
+
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend)
+
+const PERIODS = [
+  ['1m', '1か月'],
+  ['3m', '3か月'],
+  ['all', '全期間'],
+]
+
+// 7日（7件）移動平均。null の点は null のまま返す
+function movingAverage(values, window = 7) {
+  return values.map((v, i) => {
+    if (v == null) return null
+    const slice = []
+    for (let j = Math.max(0, i - window + 1); j <= i; j++) {
+      if (values[j] != null) slice.push(values[j])
+    }
+    if (slice.length === 0) return null
+    return Math.round((slice.reduce((s, x) => s + x, 0) / slice.length) * 100) / 100
+  })
+}
+
+function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
+  const data = useMemo(() => {
+    const values = rows.map((r) => (r[field] == null ? null : Number(r[field])))
+    const ma = movingAverage(values)
+    return {
+      labels: rows.map((r) => r.date.slice(5).replace('-', '/')),
+      datasets: [
+        {
+          label: '実測値',
+          data: values,
+          borderColor: lightColor,
+          backgroundColor: lightColor,
+          borderWidth: 1.5,
+          pointRadius: 2,
+          tension: 0.2,
+          spanGaps: true,
+        },
+        {
+          label: '移動平均（7日）',
+          data: ma,
+          borderColor: mainColor,
+          backgroundColor: mainColor,
+          borderWidth: 3,
+          pointRadius: 0,
+          tension: 0.3,
+          spanGaps: true,
+        },
+      ],
+    }
+  }, [rows, field, lightColor, mainColor])
+
+  const options = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y}${unit}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          ticks: { maxTicksLimit: 6, font: { size: 10 } },
+          grid: { display: false },
+        },
+        y: {
+          title: { display: true, text: `${label}（${unit}）`, font: { size: 11 } },
+          ticks: { font: { size: 10 } },
+          grid: { color: 'rgba(0,0,0,0.05)' },
+        },
+      },
+    }),
+    [label, unit]
+  )
+
+  const values = rows.map((r) => r[field]).filter((v) => v != null)
+  const first = values[0]
+  const last = values[values.length - 1]
+  const diff = first != null && last != null ? Math.round((last - first) * 10) / 10 : null
+
+  return (
+    <div>
+      <div className="h-52">
+        <Line data={data} options={options} />
+      </div>
+      {first != null && (
+        <div className="flex justify-between text-sm mt-2">
+          <span className="text-slate-400">開始 <span className="font-bold text-slate-600">{first}{unit}</span></span>
+          <span className="text-slate-400">最新 <span className="font-bold text-slate-600">{last}{unit}</span></span>
+          <span className="text-slate-400">
+            変化{' '}
+            <span className="font-bold" style={{ color: mainColor }}>
+              {diff > 0 ? '+' : ''}{diff}{unit}
+            </span>
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function BodyData() {
+  const [rows, setRows] = useState([])
+  const [date, setDate] = useState(todayStr())
+  const [weight, setWeight] = useState('')
+  const [fat, setFat] = useState('')
+  const [message, setMessage] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const [period, setPeriod] = useState('3m')
+
+  const load = useCallback(async () => {
+    const res = await api('/api/body-data')
+    if (res.ok) setRows(await res.json())
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function submit(e) {
+    e.preventDefault()
+    setMessage('')
+    const res = await api('/api/body-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, weight, body_fat_percentage: fat }),
+    })
+    if (res.ok) {
+      setMessage('保存しました')
+      setWeight('')
+      setFat('')
+      load()
+    } else {
+      const d = await res.json().catch(() => ({}))
+      setMessage(d.error || '保存に失敗しました')
+    }
+  }
+
+  async function remove(d) {
+    if (!confirm(`${d} の記録を削除しますか？`)) return
+    const res = await api(`/api/body-data?date=${d}`, { method: 'DELETE' })
+    if (res.ok) load()
+  }
+
+  const chartRows = useMemo(() => {
+    const asc = [...rows].reverse()
+    if (period === 'all' || asc.length === 0) return asc
+    const latest = asc[asc.length - 1].date
+    const d = new Date(`${latest}T00:00:00`)
+    d.setMonth(d.getMonth() - (period === '1m' ? 1 : 3))
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    const cutoff = `${y}-${m}-${day}`
+    return asc.filter((r) => r.date >= cutoff)
+  }, [rows, period])
+
+  const visible = showAll ? rows : rows.slice(0, 30)
+  const cardCls = 'bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4'
+
+  return (
+    <Layout>
+      <div className={cardCls}>
+        <span className="ribbon text-sm mb-3">身体データを記録</span>
+        <form onSubmit={submit} className="grid grid-cols-3 gap-2 text-sm">
+          <input type="date" className="border rounded-2xl px-3 py-2" value={date} onChange={(e) => setDate(e.target.value)} />
+          <input className="border rounded-2xl px-3 py-2" placeholder="体重 kg" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+          <input className="border rounded-2xl px-3 py-2" placeholder="体脂肪率 %" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
+          <button type="submit" className="col-span-3 bg-gradient-to-r from-sleep-purple to-[#7d2ae8] text-white font-bold rounded-2xl py-2">保存する</button>
+          {message && <p className="col-span-3 text-slate-600">{message}</p>}
+        </form>
+      </div>
+
+      {rows.length >= 2 && (
+        <div className={cardCls}>
+          <div className="flex items-center justify-between mb-3">
+            <span className="ribbon text-sm">推移グラフ</span>
+            <div className="flex bg-black/5 rounded-full p-1">
+              {PERIODS.map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setPeriod(key)}
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${period === key ? 'bg-sleep-purple text-white shadow-sm' : 'text-slate-500'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="text-sm font-bold text-slate-500 mb-1">体重</div>
+          <SeriesChart rows={chartRows} field="weight" unit="kg" label="体重" lightColor="#d3a6f2" mainColor="#af52de" />
+          <div className="text-sm font-bold text-slate-500 mt-5 mb-1">体脂肪率</div>
+          <SeriesChart rows={chartRows} field="body_fat_percentage" unit="%" label="体脂肪率" lightColor="#ffb3c2" mainColor="#ff2d55" />
+        </div>
+      )}
+
+      <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4">
+        <span className="ribbon text-sm mb-3">履歴（{rows.length}件）</span>
+        <ul className="divide-y">
+          {visible.map((r) => (
+            <li key={r.date} className="py-2 flex items-center gap-2 text-sm">
+              <span className="text-slate-400 w-24">{r.date}</span>
+              <span className="font-bold flex-1">{r.weight} kg</span>
+              <span className="text-slate-500">{r.body_fat_percentage != null ? `${r.body_fat_percentage}%` : '—'}</span>
+              <button onClick={() => remove(r.date)} className="text-sleep-coral font-bold px-2">削除</button>
+            </li>
+          ))}
+          {rows.length === 0 && <li className="py-6 text-center text-slate-400">記録がありません</li>}
+        </ul>
+        {rows.length > 30 && (
+          <button onClick={() => setShowAll((v) => !v)} className="w-full mt-2 text-sleep-purple font-bold text-sm py-2">
+            {showAll ? '一部だけ表示に戻す' : `あと${rows.length - 30}件を表示`}
+          </button>
+        )}
+      </div>
+    </Layout>
+  )
+}
