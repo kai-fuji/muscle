@@ -58,17 +58,6 @@ const NAV = [
     ),
   },
   {
-    href: '/foods',
-    label: '食品DB',
-    icon: (
-      <svg {...ICON_PROPS}>
-        <path d="M5 4.5v15M8.2 4.5v15" strokeWidth="2.2" />
-        <path d="M11.8 4.5v15M14.2 4.5v15" strokeWidth="1.3" />
-        <path d="M17.4 4.5v15M19.8 4.5v15" strokeWidth="2.2" />
-      </svg>
-    ),
-  },
-  {
     href: '/more',
     label: 'ブラウズ',
     icon: (
@@ -83,7 +72,7 @@ const NAV = [
 ]
 
 // ブラウズ配下の画面では「ブラウズ」タブを選択状態にする（プレビュー準拠）
-const BROWSE_CHILDREN = ['/inbody', '/exercises', '/analysis', '/ai-report', '/training-summary', '/data-management']
+const BROWSE_CHILDREN = ['/inbody', '/foods', '/exercises', '/analysis', '/ai-report', '/training-summary', '/data-management']
 
 export default function Layout({ children }) {
   const router = useRouter()

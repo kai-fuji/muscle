@@ -78,6 +78,19 @@ const LINKS = [
     ),
   },
   {
+    href: '/foods',
+    label: '食品DB',
+    desc: '食品データベースの検索・登録',
+    color: '#5ac8fa',
+    icon: (
+      <svg {...P}>
+        <path d="M5 4.5v15M8.2 4.5v15" strokeWidth="2.2" />
+        <path d="M11.8 4.5v15M14.2 4.5v15" strokeWidth="1.3" />
+        <path d="M17.4 4.5v15M19.8 4.5v15" strokeWidth="2.2" />
+      </svg>
+    ),
+  },
+  {
     href: '/data-management',
     label: 'データ管理',
     desc: 'バックアップ（JSON）と復元',

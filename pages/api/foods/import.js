@@ -34,6 +34,7 @@ export default async function handler(req, res) {
       const brand = b.brand ? String(b.brand) : ''
       const jan = b.jan_code ? String(b.jan_code).replace(/[^0-9]/g, '') || null : null
       const basis = b.basis === 'package' ? 'package' : 'per100g'
+      const image = b.image_url ? String(b.image_url) : null
       const values = [
         basis,
         num(b.amount_g),
@@ -45,7 +46,6 @@ export default async function handler(req, res) {
         num(b.fiber),
         b.source ? String(b.source) : 'manual',
         b.memo ? String(b.memo) : '',
-        b.image_url ? String(b.image_url) : null,
       ]
 
       let existing = null
@@ -60,22 +60,31 @@ export default async function handler(req, res) {
         existing = r.rows[0] || null
       }
 
+      let foodId
       if (existing) {
         await db.execute({
           sql: `UPDATE foods SET name = ?, brand = ?, basis = ?, amount_g = ?,
             calories = ?, protein = ?, fat = ?, carbs = ?, sugar = ?, fiber = ?,
-            source = ?, memo = ?, image_url = COALESCE(?, image_url), updated_at = datetime('now') WHERE id = ?`,
+            source = ?, memo = ?, updated_at = datetime('now') WHERE id = ?`,
           args: [name, brand, ...values, existing.id],
         })
+        foodId = existing.id
         updated++
       } else {
-        await db.execute({
+        const ins = await db.execute({
           sql: `INSERT INTO foods
-            (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo, image_url)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [jan, name, brand, ...values],
         })
+        foodId = Number(ins.lastInsertRowid)
         inserted++
+      }
+      if (image) {
+        await db.execute({
+          sql: 'INSERT OR REPLACE INTO food_images (food_id, data) VALUES (?, ?)',
+          args: [foodId, image],
+        })
       }
     } catch (error) {
       console.error('import item failed:', error)

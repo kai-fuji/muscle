@@ -49,6 +49,12 @@ export default async function handler(req, res) {
           id,
         ],
       })
+      if (b.image_url) {
+        await db.execute({
+          sql: 'INSERT OR REPLACE INTO food_images (food_id, data) VALUES (?, ?)',
+          args: [id, String(b.image_url)],
+        })
+      }
       return res.status(200).json({ ok: true })
     } catch (error) {
       if (String(error.message || '').includes('UNIQUE')) {
@@ -62,6 +68,7 @@ export default async function handler(req, res) {
   if (req.method === 'DELETE') {
     try {
       await db.execute({ sql: 'DELETE FROM foods WHERE id = ?', args: [id] })
+      await db.execute({ sql: 'DELETE FROM food_images WHERE food_id = ?', args: [id] })
       return res.status(200).json({ ok: true })
     } catch (error) {
       console.error('Error deleting food:', error)

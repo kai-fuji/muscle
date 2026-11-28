@@ -17,19 +17,24 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const { q, jan } = req.query
+      // 画像データは含めない（food_images に分離）。有無だけ has_image で返す
+      const COLS = `f.id, f.jan_code, f.name, f.brand, f.basis, f.amount_g, f.calories,
+        f.protein, f.fat, f.carbs, f.sugar, f.fiber, f.source, f.memo, f.created_at, f.updated_at,
+        CASE WHEN fi.food_id IS NOT NULL THEN 1 ELSE 0 END AS has_image`
+      const FROM = 'FROM foods f LEFT JOIN food_images fi ON fi.food_id = f.id'
       let result
       if (jan) {
         result = await db.execute({
-          sql: 'SELECT * FROM foods WHERE jan_code = ?',
+          sql: `SELECT ${COLS} ${FROM} WHERE f.jan_code = ?`,
           args: [String(jan)],
         })
       } else if (q) {
         result = await db.execute({
-          sql: 'SELECT * FROM foods WHERE name LIKE ? OR brand LIKE ? ORDER BY name LIMIT 60',
+          sql: `SELECT ${COLS} ${FROM} WHERE f.name LIKE ? OR f.brand LIKE ? ORDER BY f.name LIMIT 60`,
           args: [`%${q}%`, `%${q}%`],
         })
       } else {
-        result = await db.execute('SELECT * FROM foods WHERE id > 0 ORDER BY id DESC LIMIT 60')
+        result = await db.execute(`SELECT ${COLS} ${FROM} WHERE f.id > 0 ORDER BY f.id DESC LIMIT 60`)
       }
       return res.status(200).json(result.rows || [])
     } catch (error) {
@@ -51,8 +56,8 @@ export default async function handler(req, res) {
       const basis = b.basis === 'package' ? 'package' : 'per100g'
       const result = await db.execute({
         sql: `INSERT INTO foods
-          (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo, image_url)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           jan,
           String(b.name).trim(),
@@ -67,10 +72,16 @@ export default async function handler(req, res) {
           num(b.fiber),
           b.source ? String(b.source) : 'manual',
           b.memo ? String(b.memo) : '',
-          b.image_url ? String(b.image_url) : null,
         ],
       })
-      return res.status(200).json({ ok: true, id: Number(result.lastInsertRowid) })
+      const newId = Number(result.lastInsertRowid)
+      if (b.image_url) {
+        await db.execute({
+          sql: 'INSERT OR REPLACE INTO food_images (food_id, data) VALUES (?, ?)',
+          args: [newId, String(b.image_url)],
+        })
+      }
+      return res.status(200).json({ ok: true, id: newId })
     } catch (error) {
       if (String(error.message || '').includes('UNIQUE')) {
         return res.status(409).json({ error: 'そのJANコードは登録済みです' })

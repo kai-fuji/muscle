@@ -34,10 +34,10 @@ function itemPercent(item) {
   return null
 }
 
-function Thumb({ url }) {
-  if (url) {
+function Thumb({ foodId, hasImage }) {
+  if (foodId && hasImage) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#f2f2f7]" />
+    return <img src={`/api/food-image?id=${foodId}`} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#f2f2f7]" />
   }
   return (
     <span className="w-11 h-11 rounded-xl bg-[#e9e9ee] text-slate-400 shrink-0 flex items-center justify-center text-center leading-tight" style={{ fontSize: 9 }}>
@@ -143,7 +143,6 @@ export default function NutritionAdd() {
       name: h.name,
       brand: h.brand || '',
       jan_code: h.jan_code || null,
-      image_url: h.image_url || null,
       base_label: h.base_label || '',
       base_g: h.base_g,
       grams: h.grams,
@@ -163,7 +162,6 @@ export default function NutritionAdd() {
       name: s.name,
       brand: s.brand,
       jan_code: s.jan_code,
-      image_url: s.image_url || null,
       base_label: s.base_label,
       base_g: s.base_g,
       grams: s.base_g,
@@ -186,7 +184,7 @@ export default function NutritionAdd() {
         return
       }
     }
-    setBarcodeMsg(`JAN ${code} は未登録です。食品DBタブから登録するか、AIボタンからシロに写真で登録してもらえます。`)
+    setBarcodeMsg(`JAN ${code} は未登録です。ブラウズの食品DBから登録するか、AIボタンからシロに写真で登録してもらえます。`)
   }
 
   async function copyAiText() {
@@ -215,7 +213,7 @@ export default function NutritionAdd() {
         <select
           value={meal}
           onChange={(e) => setMeal(e.target.value)}
-          className="bg-white rounded-full px-3 py-1.5 font-bold text-sm shrink-0"
+          className="bg-white rounded-full px-3 py-1.5 font-bold text-base shrink-0"
           aria-label="食事区分"
         >
           {MEALS.map((m) => (
@@ -229,7 +227,7 @@ export default function NutritionAdd() {
         <div className="flex-1 flex items-center gap-1.5 bg-[#f2f2f7] rounded-full px-3 py-2">
           <span className="text-slate-400">🔍</span>
           <input
-            className="flex-1 bg-transparent outline-none text-sm min-w-0"
+            className="flex-1 bg-transparent outline-none text-base min-w-0"
             placeholder="検索"
             value={fq}
             onChange={(e) => setFq(e.target.value)}
@@ -279,7 +277,7 @@ export default function NutritionAdd() {
         <ul className="divide-y">
           {historyItems.map((h) => (
             <li key={h.id} className="px-3 py-2.5 flex items-center gap-2">
-              <Thumb url={h.image_url} />
+              <Thumb foodId={h.food_id} hasImage={h.has_image} />
               <button className="flex-1 min-w-0 text-left" onClick={() => setAmount({ mode: 'new', meal, source: itemSource(h), initItem: h })}>
                 <span className="block text-xs text-slate-400 truncate">{h.brand || ''}</span>
                 <span className="block font-bold truncate">{h.name}</span>
@@ -310,7 +308,7 @@ export default function NutritionAdd() {
         <ul className="divide-y">
           {fresults.map((food) => (
             <li key={food.id} className="px-3 py-2.5 flex items-center gap-2">
-              <Thumb url={food.image_url} />
+              <Thumb foodId={food.id} hasImage={food.has_image} />
               <button className="flex-1 min-w-0 text-left" onClick={() => setAmount({ mode: 'new', meal, source: foodSource(food) })}>
                 <span className="block text-xs text-slate-400 truncate">{food.brand || ''}</span>
                 <span className="block font-bold truncate">{food.name}</span>
@@ -333,7 +331,7 @@ export default function NutritionAdd() {
             <li className="py-10 text-center text-slate-400 text-sm px-6">上の検索欄に食品名を入れると、食品DB（成分表の基本食材1,600件＋登録済み食品）から探せます。</li>
           )}
           {fq && searched && fresults.length === 0 && (
-            <li className="py-10 text-center text-slate-400 text-sm px-6">見つかりませんでした。食品DBタブから登録するか、AIボタンからシロに写真で登録してもらえます。</li>
+            <li className="py-10 text-center text-slate-400 text-sm px-6">見つかりませんでした。ブラウズの食品DBから登録するか、AIボタンからシロに写真で登録してもらえます。</li>
           )}
         </ul>
       )}

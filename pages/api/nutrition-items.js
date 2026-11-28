@@ -58,8 +58,12 @@ export default async function handler(req, res) {
       if (req.query.history) {
         // 同一 name+brand の最新アイテムを新しい順に最大30件
         const result = await db.execute(`
-          SELECT ni.*
+          SELECT ni.id, ni.date, ni.meal, ni.food_id, ni.name, ni.brand, ni.jan_code,
+            ni.base_label, ni.base_g, ni.grams, ni.percent, ni.calories, ni.protein,
+            ni.fat, ni.carbs, ni.created_at,
+            CASE WHEN fi.food_id IS NOT NULL THEN 1 ELSE 0 END AS has_image
           FROM nutrition_items ni
+          LEFT JOIN food_images fi ON fi.food_id = ni.food_id
           JOIN (
             SELECT name, COALESCE(brand, '') AS brand, MAX(id) AS max_id
             FROM nutrition_items
@@ -73,7 +77,13 @@ export default async function handler(req, res) {
       const date = req.query.date
       if (!date) return res.status(400).json({ error: '日付が指定されていません' })
       const result = await db.execute({
-        sql: 'SELECT * FROM nutrition_items WHERE date = ? ORDER BY id ASC',
+        sql: `SELECT ni.id, ni.date, ni.meal, ni.food_id, ni.name, ni.brand, ni.jan_code,
+            ni.base_label, ni.base_g, ni.grams, ni.percent, ni.calories, ni.protein,
+            ni.fat, ni.carbs, ni.created_at,
+            CASE WHEN fi.food_id IS NOT NULL THEN 1 ELSE 0 END AS has_image
+          FROM nutrition_items ni
+          LEFT JOIN food_images fi ON fi.food_id = ni.food_id
+          WHERE ni.date = ? ORDER BY ni.id ASC`,
         args: [date],
       })
       return res.status(200).json(result.rows || [])
@@ -92,8 +102,8 @@ export default async function handler(req, res) {
       const meal = MEALS.includes(b.meal) ? b.meal : '朝食'
       const result = await db.execute({
         sql: `INSERT INTO nutrition_items
-          (date, meal, food_id, name, brand, jan_code, base_label, base_g, grams, percent, calories, protein, fat, carbs, image_url)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (date, meal, food_id, name, brand, jan_code, base_label, base_g, grams, percent, calories, protein, fat, carbs)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           b.date,
           meal,
@@ -109,7 +119,6 @@ export default async function handler(req, res) {
           num(b.protein),
           num(b.fat),
           num(b.carbs),
-          b.image_url ? String(b.image_url) : null,
         ],
       })
       await syncDayTotal(db, b.date)

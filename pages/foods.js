@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Layout from '../components/Layout'
+import BackToBrowse from '../components/BackToBrowse'
 import BarcodeScanner from '../components/BarcodeScanner'
 import { api } from '../lib/client'
 
@@ -162,6 +163,7 @@ export default function Home() {
 
   return (
     <Layout>
+      <BackToBrowse />
       <div className="flex gap-2 mb-4">
         <button
           onClick={() => setShowScanner(true)}
@@ -291,7 +293,7 @@ export default function Home() {
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4">
         <span className="ribbon text-sm mb-3">登録済み（{foods.length}件）</span>
         <input
-          className="w-full border rounded-2xl px-3 py-2 mb-3 text-sm"
+          className="w-full border rounded-2xl px-3 py-2 mb-3 text-base"
           placeholder="名前・メーカーで検索"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -299,9 +301,9 @@ export default function Home() {
         <ul className="divide-y">
           {visible.map((food) => (
             <li key={food.id} className="py-2 flex items-start gap-2">
-              {food.image_url ? (
+              {food.has_image ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={food.image_url} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#f2f2f7] mt-0.5" />
+                <img src={`/api/food-image?id=${food.id}`} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#f2f2f7] mt-0.5" />
               ) : (
                 <span className="w-11 h-11 rounded-xl bg-[#e9e9ee] text-slate-400 shrink-0 flex items-center justify-center text-center leading-tight mt-0.5" style={{ fontSize: 9 }}>No<br />Image</span>
               )}
