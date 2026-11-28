@@ -25,11 +25,11 @@ export default async function handler(req, res) {
         })
       } else if (q) {
         result = await db.execute({
-          sql: 'SELECT * FROM foods WHERE name LIKE ? OR brand LIKE ? ORDER BY name LIMIT 200',
+          sql: 'SELECT * FROM foods WHERE name LIKE ? OR brand LIKE ? ORDER BY name LIMIT 60',
           args: [`%${q}%`, `%${q}%`],
         })
       } else {
-        result = await db.execute('SELECT * FROM foods WHERE id > 0 ORDER BY id DESC LIMIT 200')
+        result = await db.execute('SELECT * FROM foods WHERE id > 0 ORDER BY id DESC LIMIT 60')
       }
       return res.status(200).json(result.rows || [])
     } catch (error) {
