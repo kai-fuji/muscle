@@ -9,7 +9,15 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     try {
-      const result = await db.execute('SELECT * FROM nutrition ORDER BY date DESC, time DESC')
+      // ?date= があれば当日分だけ（栄養画面の当日読み込み用）。
+      // なければ全履歴（AI解析・分析画面が使う）。
+      const date = req.query.date
+      const result = date
+        ? await db.execute({
+            sql: 'SELECT * FROM nutrition WHERE date = ? ORDER BY date DESC, time DESC',
+            args: [date],
+          })
+        : await db.execute('SELECT * FROM nutrition ORDER BY date DESC, time DESC')
       return res.status(200).json(result.rows || [])
     } catch (error) {
       console.error(error)

@@ -77,7 +77,7 @@ export default function Nutrition() {
   }, [])
 
   const loadDay = useCallback(async (d) => {
-    const [itemsRes, totalsRes] = await Promise.all([api(`/api/nutrition-items?date=${d}`), api('/api/nutrition')])
+    const [itemsRes, totalsRes] = await Promise.all([api(`/api/nutrition-items?date=${d}`), api(`/api/nutrition?date=${d}`)])
     if (itemsRes.ok) setItems(await itemsRes.json())
     if (totalsRes.ok) {
       const rows = await totalsRes.json()
