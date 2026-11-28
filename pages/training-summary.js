@@ -31,6 +31,249 @@ function setsLine(session) {
   return sets.map((s) => `${s.weight || 0}kg×${s.reps || 0}`).join('・')
 }
 
+const CARD_FONT = '-apple-system, "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif'
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+}
+
+// CSSのグラデーション文字列をトップレベルのカンマで分割する
+function splitTopLevel(s) {
+  const parts = []
+  let depth = 0
+  let cur = ''
+  for (const ch of s) {
+    if (ch === '(') depth++
+    if (ch === ')') depth--
+    if (ch === ',' && depth === 0) {
+      parts.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim())
+  return parts
+}
+
+function parseStops(s) {
+  const out = []
+  const re = /(#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))\s*([\d.]+%)?/g
+  let m
+  while ((m = re.exec(s))) {
+    out.push({ color: m[1], pos: m[2] ? parseFloat(m[2]) / 100 : null })
+  }
+  if (out.length && out[0].pos == null) out[0].pos = 0
+  if (out.length > 1 && out[out.length - 1].pos == null) out[out.length - 1].pos = 1
+  return out
+}
+
+// テーマのCSSグラデーション（radial×2＋linear）を canvas に再現する
+function drawBackground(ctx, css, W, H) {
+  const layers = splitTopLevel(css)
+  for (const layer of [...layers].reverse()) {
+    if (layer.startsWith('linear-gradient')) {
+      const parts = splitTopLevel(layer.slice('linear-gradient('.length, -1))
+      let angle = 180
+      let stopParts = parts
+      const am = parts[0].match(/^(-?[\d.]+)deg$/)
+      if (am) {
+        angle = parseFloat(am[1])
+        stopParts = parts.slice(1)
+      }
+      const stops = parseStops(stopParts.join(','))
+      if (!stops.length) continue
+      const rad = (angle * Math.PI) / 180
+      const dx = Math.sin(rad)
+      const dy = -Math.cos(rad)
+      const half = (Math.abs(W * dx) + Math.abs(H * dy)) / 2
+      const g = ctx.createLinearGradient(W / 2 - dx * half, H / 2 - dy * half, W / 2 + dx * half, H / 2 + dy * half)
+      for (const st of stops) g.addColorStop(Math.min(1, Math.max(0, st.pos ?? 0)), st.color)
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, W, H)
+    } else if (layer.startsWith('radial-gradient')) {
+      const parts = splitTopLevel(layer.slice('radial-gradient('.length, -1))
+      const hm = parts[0].match(/^([\d.]+)px\s+[\d.]+px\s+at\s+([\d.]+)%\s+(-?[\d.]+)px$/)
+      if (!hm) continue
+      const stops = parseStops(parts.slice(1).join(','))
+      if (!stops.length) continue
+      const g = ctx.createRadialGradient((parseFloat(hm[2]) / 100) * W, parseFloat(hm[3]), 0, (parseFloat(hm[2]) / 100) * W, parseFloat(hm[3]), parseFloat(hm[1]))
+      for (const st of stops) g.addColorStop(Math.min(1, Math.max(0, st.pos ?? 0)), st.color)
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, W, H)
+    }
+  }
+}
+
+// 複数スタイルのテキストを文字単位で折り返す
+function wrapRuns(ctx, runs, maxWidth) {
+  const lines = []
+  let line = []
+  let width = 0
+  const push = () => {
+    if (line.length) lines.push(line)
+    line = []
+    width = 0
+  }
+  for (const run of runs) {
+    ctx.font = run.font
+    for (const ch of run.text) {
+      const w = ctx.measureText(ch).width
+      if (width + w > maxWidth && line.length) push()
+      const last = line[line.length - 1]
+      if (last && last.font === run.font && last.color === run.color) last.text += ch
+      else line.push({ text: ch, font: run.font, color: run.color })
+      width += w
+    }
+  }
+  push()
+  return lines
+}
+
+function drawRuns(ctx, lines, x, y, lineHeight) {
+  let cy = y
+  for (const line of lines) {
+    let cx = x
+    for (const seg of line) {
+      ctx.font = seg.font
+      ctx.fillStyle = seg.color
+      ctx.fillText(seg.text, cx, cy)
+      cx += ctx.measureText(seg.text).width
+    }
+    cy += lineHeight
+  }
+}
+
+// シェアカードを canvas に描いて返す（論理幅360px・3倍解像度）
+function renderShareCard({ themeCss, monthDay, year, dow, entries, totalSets, totalReps }) {
+  const S = 3
+  const W = 360
+  const PAD = 22
+  const maxW = W - PAD * 2
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  const F = {
+    header: `800 11px ${CARD_FONT}`,
+    date: `800 30px ${CARD_FONT}`,
+    year: `700 15px ${CARD_FONT}`,
+    dow: `700 12px ${CARD_FONT}`,
+    name: `800 17px ${CARD_FONT}`,
+    badge: `800 12px ${CARD_FONT}`,
+    sets: `600 15.5px ${CARD_FONT}`,
+    statLabel: `700 11px ${CARD_FONT}`,
+    statNum: `800 28px ${CARD_FONT}`,
+  }
+
+  function layout(draw) {
+    ctx.textBaseline = 'alphabetic'
+    let y = PAD
+    if (draw) {
+      ctx.font = F.header
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'
+      try { ctx.letterSpacing = '2.4px' } catch {}
+      ctx.fillText('WORKOUT SUMMARY', PAD, y + 11)
+      try { ctx.letterSpacing = '0px' } catch {}
+    }
+    y += 15
+    const dateBaseline = y + 30
+    if (draw) {
+      let x = PAD
+      ctx.font = F.date
+      ctx.fillStyle = '#1c1c1e'
+      ctx.fillText(monthDay, x, dateBaseline)
+      x += ctx.measureText(monthDay).width + 8
+      ctx.font = F.year
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'
+      ctx.fillText(year, x, dateBaseline)
+      x += ctx.measureText(year).width + 8
+      ctx.font = F.dow
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'
+      ctx.fillText(`${dow}曜日`, x, dateBaseline)
+    }
+    y = dateBaseline + 16
+    entries.forEach((e, idx) => {
+      let x = PAD
+      let lineY = y + 17
+      ctx.font = F.name
+      const nameW = ctx.measureText(e.name).width
+      if (draw) {
+        ctx.fillStyle = '#1c1c1e'
+        ctx.fillText(e.name, x, lineY)
+      }
+      x += nameW
+      for (const b of e.badges) {
+        ctx.font = F.badge
+        const bw = ctx.measureText(b.text).width + 16
+        if (x + 8 + bw > W - PAD && x > PAD) {
+          x = PAD
+          lineY += 24
+        } else if (x > PAD) {
+          x += 8
+        }
+        if (draw) {
+          ctx.fillStyle = b.kind === 'pb' ? '#000000' : 'rgba(255,255,255,0.7)'
+          roundRectPath(ctx, x, lineY - 15, bw, 20, 10)
+          ctx.fill()
+          ctx.font = F.badge
+          ctx.fillStyle = b.kind === 'pb' ? '#ffd60a' : b.kind === 'reps' ? '#0f7b3d' : '#1c1c1e'
+          ctx.fillText(b.text, x + 8, lineY - 1)
+        }
+        x += bw
+      }
+      y = lineY + 2
+      const runs = [
+        { text: e.setsText, font: F.sets, color: 'rgba(0,0,0,0.75)' },
+        { text: `（${e.setsCount}セット）`, font: F.sets, color: 'rgba(0,0,0,0.45)' },
+      ]
+      const lines = wrapRuns(ctx, runs, maxW)
+      if (draw) drawRuns(ctx, lines, PAD, y + 15.5, 22)
+      y += lines.length * 22
+      if (idx < entries.length - 1) y += 16
+    })
+    y += 20
+    if (draw) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.1)'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(PAD, y)
+      ctx.lineTo(W - PAD, y)
+      ctx.stroke()
+    }
+    y += 12
+    const labelY = y + 11
+    const numY = labelY + 30
+    if (draw) {
+      ctx.font = F.statLabel
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'
+      ctx.fillText('合計セット', PAD, labelY)
+      ctx.fillText('総回数', PAD + 110, labelY)
+      ctx.font = F.statNum
+      ctx.fillStyle = '#1c1c1e'
+      ctx.fillText(String(totalSets), PAD, numY)
+      ctx.fillText(String(totalReps), PAD + 110, numY)
+    }
+    return numY + PAD
+  }
+
+  const H = layout(false)
+  canvas.width = W * S
+  canvas.height = Math.ceil(H) * S
+  ctx.scale(S, S)
+  roundRectPath(ctx, 0, 0, W, H, 24)
+  ctx.save()
+  ctx.clip()
+  drawBackground(ctx, themeCss, W, H)
+  ctx.restore()
+  layout(true)
+  return canvas
+}
+
 // そのセッションの進歩バッジを計算する（prev: 前回セッション, allPrevMax: 過去全セッションの最大重量）
 function progressBadges(session, prev, allPrevMax) {
   const cur = sessionStats(session)
@@ -52,6 +295,8 @@ function progressBadges(session, prev, allPrevMax) {
 export default function TrainingSummary() {
   const [sessions, setSessions] = useState(null)
   const [dayIdx, setDayIdx] = useState(0)
+  const [shareImg, setShareImg] = useState(null)
+  const [making, setMaking] = useState(false)
   const [theme, setTheme] = useState(() => getTheme('01'))
 
   useEffect(() => {
@@ -136,6 +381,44 @@ export default function TrainingSummary() {
   const dayTotalReps = dayEntries.reduce((s, e) => s + e.cur.totalReps, 0)
   const dayVolume = dayEntries.reduce((s, e) => s + e.cur.volume, 0)
 
+  function makeImage() {
+    setMaking(true)
+    requestAnimationFrame(() => {
+      try {
+        const canvas = renderShareCard({
+          themeCss: theme.css,
+          monthDay,
+          year,
+          dow,
+          entries: dayEntries.map(({ session, cur, badges }) => ({
+            name: session.exercise,
+            setsText: setsLine(session),
+            setsCount: cur.setsCount,
+            badges,
+          })),
+          totalSets: dayTotalSets,
+          totalReps: dayTotalReps,
+        })
+        canvas.toBlob((blob) => {
+          setMaking(false)
+          if (blob) setShareImg({ url: URL.createObjectURL(blob), blob })
+        }, 'image/png')
+      } catch {
+        setMaking(false)
+      }
+    })
+  }
+
+  async function shareImage() {
+    if (!shareImg) return
+    const file = new File([shareImg.blob], `workout-${day.date}.png`, { type: 'image/png' })
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] })
+      } catch {}
+    }
+  }
+
   const badgeCls = (kind) =>
     kind === 'pb'
       ? 'bg-black text-[#ffd60a]'
@@ -188,7 +471,15 @@ export default function TrainingSummary() {
           </div>
         </div>
       </div>
-      <p className="text-xs text-slate-400 mb-3">スクリーンショットを撮ってSNSに貼る想定のまとめ画面です</p>
+      <button
+        onClick={makeImage}
+        disabled={making}
+        className="w-full text-white font-bold rounded-2xl py-3 mb-2 shadow-sm disabled:opacity-50"
+        style={{ background: '#ff9500' }}
+      >
+        {making ? '画像を作成中…' : '画像で保存・共有する'}
+      </button>
+      <p className="text-xs text-slate-400 mb-3">上のカードを画像（PNG）にします。スクショを撮らなくて大丈夫です。</p>
 
       {/* 記録確認用の詳細（日付ナビはこのカードの中） */}
       <div className="bg-white rounded-[20px] shadow-sm border border-black/5 p-4 mb-3">
@@ -268,6 +559,31 @@ export default function TrainingSummary() {
           </div>
         ))}
       </div>
+
+      {/* 生成したシェア画像のプレビュー＆保存・共有 */}
+      {shareImg && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setShareImg(null)}>
+          <div className="bg-white rounded-[22px] p-4 w-full max-w-md max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="font-extrabold mb-2">シェア画像</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={shareImg.url} alt="トレーニングまとめ画像" className="w-full rounded-[16px] border border-black/5" />
+            <button onClick={shareImage} className="w-full mt-3 text-white font-bold rounded-2xl py-3" style={{ background: '#ff9500' }}>
+              共有する（SNS投稿・画像保存）
+            </button>
+            <a
+              href={shareImg.url}
+              download={`workout-${day.date}.png`}
+              className="block w-full mt-2 text-center font-bold rounded-2xl py-3 border border-black/10"
+            >
+              ダウンロード
+            </a>
+            <p className="text-xs text-slate-400 mt-2">うまく保存できないときは、画像を長押ししても保存できます。</p>
+            <button onClick={() => setShareImg(null)} className="w-full mt-1 text-slate-400 font-bold rounded-2xl py-2">
+              閉じる
+            </button>
+          </div>
+        </div>
+      )}
     </Layout>
   )
 }

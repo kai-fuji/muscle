@@ -20,6 +20,25 @@ const PERIODS = [
   ['all', '全期間'],
 ]
 
+// 週あたりの変化ペース。直近7件の平均とその前（最大7件）の平均を比べ、
+// ブロック中心日の間隔で週換算する。entries: [{t: 時刻ms, v: 値}] 古い順
+function weeklyPace(entries) {
+  if (entries.length < 8) return null
+  const recent = entries.slice(-7)
+  const prev = entries.slice(-14, -7)
+  if (prev.length < 3) return null
+  const mean = (a) => a.reduce((s, x) => s + x.v, 0) / a.length
+  const center = (a) => a.reduce((s, x) => s + x.t, 0) / a.length
+  const weeks = (center(recent) - center(prev)) / (7 * 24 * 3600 * 1000)
+  if (weeks <= 0) return null
+  return { rate: (mean(recent) - mean(prev)) / weeks, recentAvg: mean(recent), prevAvg: mean(prev) }
+}
+
+function leanMass(r) {
+  if (r.weight == null || r.body_fat_percentage == null) return null
+  return Math.round(Number(r.weight) * (1 - Number(r.body_fat_percentage) / 100) * 100) / 100
+}
+
 // 7日（7件）移動平均。null の点は null のまま返す
 function movingAverage(values, window = 7) {
   return values.map((v, i) => {
@@ -174,6 +193,27 @@ export default function BodyData() {
     return asc.filter((r) => r.date >= cutoff)
   }, [rows, period])
 
+  const chartRowsLbm = useMemo(
+    () => chartRows.map((r) => ({ ...r, lbm: leanMass(r) })),
+    [chartRows]
+  )
+
+  const pace = useMemo(() => {
+    const asc = [...rows].reverse()
+    const mk = (pick) =>
+      asc
+        .map((r) => {
+          const v = pick(r)
+          return v == null ? null : { t: new Date(`${r.date}T00:00:00`).getTime(), v: Number(v) }
+        })
+        .filter(Boolean)
+    return {
+      weight: weeklyPace(mk((r) => r.weight)),
+      fat: weeklyPace(mk((r) => r.body_fat_percentage)),
+      lbm: weeklyPace(mk((r) => leanMass(r))),
+    }
+  }, [rows])
+
   const visible = showAll ? rows : rows.slice(0, 30)
   const cardCls = 'bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4'
 
@@ -201,6 +241,35 @@ export default function BodyData() {
         </form>
       </div>
 
+      {(pace.weight || pace.fat || pace.lbm) && (
+        <div className={cardCls}>
+          <span className="ribbon text-sm mb-3">変化のペース（週あたり）</span>
+          <div className="space-y-2.5">
+            {[
+              ['体重', pace.weight, 'kg', '#af52de'],
+              ['体脂肪率', pace.fat, '%', '#ff2d55'],
+              ['除脂肪体重', pace.lbm, 'kg', '#32ade6'],
+            ].map(([label, p, unit, color]) =>
+              p ? (
+                <div key={label} className="flex items-baseline justify-between">
+                  <span className="font-bold text-slate-500 text-sm">{label}</span>
+                  <span className="text-right">
+                    <span className="text-xl font-extrabold" style={{ color }}>
+                      {p.rate > 0 ? '+' : ''}{p.rate.toFixed(2)}
+                      <span className="text-sm font-bold"> {unit}/週</span>
+                    </span>
+                    <span className="block text-xs text-slate-400">
+                      平均 {Math.round(p.recentAvg * 10) / 10}{unit}（前 {Math.round(p.prevAvg * 10) / 10}{unit}）
+                    </span>
+                  </span>
+                </div>
+              ) : null
+            )}
+          </div>
+          <p className="text-xs text-slate-400 mt-3">直近7日間の平均と、その前7日間の平均を比べて週あたりに換算しています。</p>
+        </div>
+      )}
+
       {rows.length >= 2 && (
         <div className={cardCls}>
           <div className="flex items-center justify-between mb-3">
@@ -221,6 +290,9 @@ export default function BodyData() {
           <SeriesChart rows={chartRows} field="weight" unit="kg" label="体重" lightColor="#d3a6f2" mainColor="#af52de" />
           <div className="text-sm font-bold text-slate-500 mt-5 mb-1">体脂肪率</div>
           <SeriesChart rows={chartRows} field="body_fat_percentage" unit="%" label="体脂肪率" lightColor="#ffb3c2" mainColor="#ff2d55" />
+          <div className="text-sm font-bold text-slate-500 mt-5 mb-1">除脂肪体重</div>
+          <SeriesChart rows={chartRowsLbm} field="lbm" unit="kg" label="除脂肪体重" lightColor="#a8e2fa" mainColor="#32ade6" />
+          <p className="text-xs text-slate-400 mt-2">除脂肪体重 = 体重 ×（1 − 体脂肪率）で計算しています。</p>
         </div>
       )}
 

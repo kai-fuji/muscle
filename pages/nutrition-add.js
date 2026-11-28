@@ -184,7 +184,7 @@ export default function NutritionAdd() {
         return
       }
     }
-    setBarcodeMsg(`JAN ${code} は未登録です。ブラウズの食品DBから登録するか、AIボタンからシロに写真で登録してもらえます。`)
+    setBarcodeMsg(`JAN ${code} は未登録です。メニューの食品DBから登録するか、AIボタンからシロに写真で登録してもらえます。`)
   }
 
   async function copyAiText() {
@@ -331,7 +331,7 @@ export default function NutritionAdd() {
             <li className="py-10 text-center text-slate-400 text-sm px-6">上の検索欄に食品名を入れると、食品DB（成分表の基本食材1,600件＋登録済み食品）から探せます。</li>
           )}
           {fq && searched && fresults.length === 0 && (
-            <li className="py-10 text-center text-slate-400 text-sm px-6">見つかりませんでした。ブラウズの食品DBから登録するか、AIボタンからシロに写真で登録してもらえます。</li>
+            <li className="py-10 text-center text-slate-400 text-sm px-6">見つかりませんでした。メニューの食品DBから登録するか、AIボタンからシロに写真で登録してもらえます。</li>
           )}
         </ul>
       )}

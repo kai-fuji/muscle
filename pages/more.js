@@ -113,7 +113,7 @@ export default function More() {
   return (
     <Layout>
       <p className="text-[13px] text-[#8e8e93] font-semibold">{dateLabel}</p>
-      <h1 className="text-[34px] leading-tight font-extrabold tracking-tight text-[#1c1c1e] mb-4">ブラウズ</h1>
+      <h1 className="text-[34px] leading-tight font-extrabold tracking-tight text-[#1c1c1e] mb-4">メニュー</h1>
 
       <div className="bg-white rounded-[20px] shadow-sm border border-black/5 px-4 py-1 mb-4">
         <ul className="divide-y divide-black/5">

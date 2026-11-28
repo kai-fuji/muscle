@@ -12,9 +12,37 @@ import { api, todayStr } from '../lib/client'
 // - アイテムの無い過去日は従来の日次合計＋PFCバーだけ表示する
 
 const MEALS = ['朝食', '昼食', '夕食', '間食']
-const DEFAULT_GOALS = { calories: 2350, protein: 117.5, fat: 52.2, carbs: 352.5 }
-const GOALS_KEY = 'mv3-nutrition-goals'
 const ORANGE = '#ff9500'
+
+// 目標はフェーズ別（減量期／維持期／増量期）に持ち、各フェーズは
+// 「カロリー＋PFCバランス（％）」で設定する。グラム目標は自動計算。
+const PHASES = [
+  ['cut', '減量期'],
+  ['maintain', '維持期'],
+  ['bulk', '増量期'],
+]
+const PHASE_LABEL = { cut: '減量期', maintain: '維持期', bulk: '増量期' }
+const GOALS_KEY = 'mv3-nutrition-goals-v2'
+const OLD_GOALS_KEY = 'mv3-nutrition-goals'
+
+function defaultPhaseGoals() {
+  return {
+    cut: { calories: 1850, pPct: 28, fPct: 22, cPct: 50 },
+    maintain: { calories: 2350, pPct: 20, fPct: 20, cPct: 60 },
+    bulk: { calories: 2650, pPct: 20, fPct: 25, cPct: 55 },
+  }
+}
+
+// カロリー×PFC％ → グラム目標（P・Cは4kcal/g、Fは9kcal/g）
+function pctToGrams(g) {
+  const r1 = (v) => Math.round(v * 10) / 10
+  return {
+    calories: g.calories,
+    protein: r1(((g.calories * g.pPct) / 100) / 4),
+    fat: r1((((g.calories * g.fPct) / 100) / 9)),
+    carbs: r1((((g.calories * g.cPct) / 100) / 4)),
+  }
+}
 
 function round1(v) {
   return Math.round((v || 0) * 10) / 10
@@ -59,7 +87,8 @@ export default function Nutrition() {
   const [date, setDate] = useState(todayStr())
   const [items, setItems] = useState([])
   const [dayTotal, setDayTotal] = useState(null) // nutrition テーブルの日次合計（アイテムが無い日用）
-  const [goals, setGoals] = useState(DEFAULT_GOALS)
+  const [phase, setPhase] = useState('cut')
+  const [phaseGoals, setPhaseGoals] = useState(defaultPhaseGoals)
   const [editingGoals, setEditingGoals] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -72,9 +101,34 @@ export default function Nutrition() {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(GOALS_KEY) || 'null')
-      if (saved) setGoals({ ...DEFAULT_GOALS, ...saved })
+      if (saved && saved.byPhase) {
+        setPhaseGoals({ ...defaultPhaseGoals(), ...saved.byPhase })
+        if (saved.phase && PHASE_LABEL[saved.phase]) setPhase(saved.phase)
+        return
+      }
+      // 旧形式（グラム直接指定）からの移行：維持期の値として引き継ぐ
+      const old = JSON.parse(localStorage.getItem(OLD_GOALS_KEY) || 'null')
+      if (old && old.calories) {
+        const pPct = Math.round(((old.protein || 0) * 4 * 100) / old.calories)
+        const fPct = Math.round(((old.fat || 0) * 9 * 100) / old.calories)
+        const cPct = Math.max(0, 100 - pPct - fPct)
+        setPhaseGoals((pg) => ({ ...pg, maintain: { calories: old.calories, pPct, fPct, cPct } }))
+      }
     } catch {}
   }, [])
+
+  const goals = useMemo(() => pctToGrams(phaseGoals[phase]), [phaseGoals, phase])
+
+  function persistGoals(ph, byPhase) {
+    try {
+      localStorage.setItem(GOALS_KEY, JSON.stringify({ phase: ph, byPhase }))
+    } catch {}
+  }
+
+  function switchPhase(key) {
+    setPhase(key)
+    persistGoals(key, phaseGoals)
+  }
 
   const loadDay = useCallback(async (d) => {
     const [itemsRes, totalsRes] = await Promise.all([api(`/api/nutrition-items?date=${d}`), api(`/api/nutrition?date=${d}`)])
@@ -155,8 +209,19 @@ export default function Nutrition() {
   }
 
   function saveGoals() {
-    localStorage.setItem(GOALS_KEY, JSON.stringify(goals))
+    persistGoals(phase, phaseGoals)
     setEditingGoals(false)
+  }
+
+  function setPhaseGoal(key, value) {
+    setPhaseGoals((pg) => {
+      const cur = { ...pg[phase], [key]: value }
+      // P・Fを変えたら C を自動で残りに合わせる（合計100%を維持）
+      if (key === 'pPct' || key === 'fPct') {
+        cur.cPct = Math.max(0, 100 - (cur.pPct || 0) - (cur.fPct || 0))
+      }
+      return { ...pg, [phase]: cur }
+    })
   }
 
   const remaining = Math.round(goals.calories - totals.calories)
@@ -190,9 +255,14 @@ export default function Nutrition() {
               {remaining >= 0 ? `あと ${remaining} kcal` : `${-remaining} kcal 超過`}
             </div>
           </div>
-          <button onClick={() => setEditingGoals((v) => !v)} className="text-xs font-bold text-slate-400 border border-black/10 rounded-full px-3 py-1.5">
-            目標を編集
-          </button>
+          <div className="flex flex-col items-end gap-1.5">
+            <span className="text-xs font-extrabold rounded-full px-2.5 py-1" style={{ background: '#fff4e0', color: ORANGE }}>
+              {PHASE_LABEL[phase]}
+            </span>
+            <button onClick={() => setEditingGoals((v) => !v)} className="text-xs font-bold text-slate-400 border border-black/10 rounded-full px-3 py-1.5">
+              目標を編集
+            </button>
+          </div>
         </div>
         <div className="h-2.5 bg-black/5 rounded-full mt-3 mb-4 overflow-hidden">
           <div
@@ -210,24 +280,52 @@ export default function Nutrition() {
         </div>
         {editingGoals && (
           <div className="mt-4 bg-[#f2f2f7] rounded-2xl p-3">
-            <div className="grid grid-cols-4 gap-2 text-sm">
+            <div className="flex bg-black/5 rounded-full p-1 mb-3">
+              {PHASES.map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => switchPhase(key)}
+                  className={`flex-1 rounded-full py-1.5 text-sm font-bold ${phase === key ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+                  style={phase === key ? { color: ORANGE } : {}}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="block mb-2">
+              <span className="text-xs text-slate-400 font-bold">摂取カロリー（kcal）</span>
+              <input
+                className="w-full border border-black/10 rounded-xl px-3 py-2 bg-white text-base font-bold"
+                inputMode="numeric"
+                value={phaseGoals[phase].calories}
+                onChange={(e) => setPhaseGoal('calories', parseFloat(e.target.value) || 0)}
+              />
+            </label>
+            <div className="grid grid-cols-3 gap-2">
               {[
-                ['calories', 'kcal'],
-                ['protein', 'P g'],
-                ['fat', 'F g'],
-                ['carbs', 'C g'],
+                ['pPct', 'P たんぱく質 %'],
+                ['fPct', 'F 脂質 %'],
+                ['cPct', 'C 炭水化物 %'],
               ].map(([key, label]) => (
                 <label key={key} className="block">
                   <span className="text-xs text-slate-400 font-bold">{label}</span>
                   <input
-                    className="w-full border border-black/10 rounded-xl px-2 py-1.5 bg-white"
-                    inputMode="decimal"
-                    value={goals[key]}
-                    onChange={(e) => setGoals((g) => ({ ...g, [key]: parseFloat(e.target.value) || 0 }))}
+                    className="w-full border border-black/10 rounded-xl px-2 py-1.5 bg-white text-base"
+                    inputMode="numeric"
+                    value={phaseGoals[phase][key]}
+                    onChange={(e) => setPhaseGoal(key, parseFloat(e.target.value) || 0)}
                   />
                 </label>
               ))}
             </div>
+            <p className="text-xs text-slate-500 mt-2">
+              グラム目標（自動計算）：P {goals.protein}g ・ F {goals.fat}g ・ C {goals.carbs}g
+              {phaseGoals[phase].pPct + phaseGoals[phase].fPct + phaseGoals[phase].cPct !== 100 && (
+                <span className="text-[#ff453a] font-bold">
+                  {' '}／ PFC合計が{phaseGoals[phase].pPct + phaseGoals[phase].fPct + phaseGoals[phase].cPct}%です（100%が目安）
+                </span>
+              )}
+            </p>
             <button onClick={saveGoals} className="w-full mt-2 text-white font-bold rounded-xl py-2 text-sm" style={{ background: ORANGE }}>
               目標を保存
             </button>

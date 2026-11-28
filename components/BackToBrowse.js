@@ -4,7 +4,7 @@ import Link from 'next/link'
 export default function BackToBrowse() {
   return (
     <Link href="/more" className="inline-flex items-center text-[#007aff] text-[15px] font-semibold mb-2">
-      <span className="text-xl leading-none mr-0.5">‹</span>ブラウズ
+      <span className="text-xl leading-none mr-0.5">‹</span>メニュー
     </Link>
   )
 }

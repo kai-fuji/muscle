@@ -59,7 +59,7 @@ const NAV = [
   },
   {
     href: '/more',
-    label: 'ブラウズ',
+    label: 'メニュー',
     icon: (
       <svg {...ICON_PROPS}>
         <rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.8" />
