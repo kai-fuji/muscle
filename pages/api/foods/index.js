@@ -51,8 +51,8 @@ export default async function handler(req, res) {
       const basis = b.basis === 'package' ? 'package' : 'per100g'
       const result = await db.execute({
         sql: `INSERT INTO foods
-          (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo, image_url)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           jan,
           String(b.name).trim(),
@@ -67,6 +67,7 @@ export default async function handler(req, res) {
           num(b.fiber),
           b.source ? String(b.source) : 'manual',
           b.memo ? String(b.memo) : '',
+          b.image_url ? String(b.image_url) : null,
         ],
       })
       return res.status(200).json({ ok: true, id: Number(result.lastInsertRowid) })

@@ -45,6 +45,7 @@ export default async function handler(req, res) {
         num(b.fiber),
         b.source ? String(b.source) : 'manual',
         b.memo ? String(b.memo) : '',
+        b.image_url ? String(b.image_url) : null,
       ]
 
       let existing = null
@@ -63,15 +64,15 @@ export default async function handler(req, res) {
         await db.execute({
           sql: `UPDATE foods SET name = ?, brand = ?, basis = ?, amount_g = ?,
             calories = ?, protein = ?, fat = ?, carbs = ?, sugar = ?, fiber = ?,
-            source = ?, memo = ?, updated_at = datetime('now') WHERE id = ?`,
+            source = ?, memo = ?, image_url = COALESCE(?, image_url), updated_at = datetime('now') WHERE id = ?`,
           args: [name, brand, ...values, existing.id],
         })
         updated++
       } else {
         await db.execute({
           sql: `INSERT INTO foods
-            (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (jan_code, name, brand, basis, amount_g, calories, protein, fat, carbs, sugar, fiber, source, memo, image_url)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           args: [jan, name, brand, ...values],
         })
         inserted++

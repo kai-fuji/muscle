@@ -19,6 +19,7 @@ export function foodSource(food) {
     name: food.name,
     brand: food.brand || '',
     jan_code: food.jan_code || null,
+    image_url: food.image_url || null,
     base_label: food.basis === 'package' ? `1袋・1個${food.amount_g ? ` ${food.amount_g}g` : ''}` : '100g',
     base_g,
     base: {
@@ -40,6 +41,7 @@ export function itemSource(item) {
     name: item.name,
     brand: item.brand || '',
     jan_code: item.jan_code || null,
+    image_url: item.image_url || null,
     base_label: item.base_label || (base_g ? `${base_g}g` : ''),
     base_g,
     base: {
@@ -107,6 +109,7 @@ export default function AmountSheet({ target, onClose, onSaved, onDelete, date }
           name: source.name,
           brand: source.brand,
           jan_code: source.jan_code,
+          image_url: source.image_url || null,
           base_label: source.base_label,
           base_g,
           ...body,

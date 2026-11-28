@@ -34,6 +34,20 @@ function itemPercent(item) {
   return null
 }
 
+function Thumb({ url }) {
+  if (url) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#f2f2f7]" />
+  }
+  return (
+    <span className="w-11 h-11 rounded-xl bg-[#e9e9ee] text-slate-400 shrink-0 flex items-center justify-center text-center leading-tight" style={{ fontSize: 9 }}>
+      No
+      <br />
+      Image
+    </span>
+  )
+}
+
 function BarcodeIcon() {
   return (
     <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#334155" strokeWidth="1.7" strokeLinecap="round">
@@ -129,6 +143,7 @@ export default function NutritionAdd() {
       name: h.name,
       brand: h.brand || '',
       jan_code: h.jan_code || null,
+      image_url: h.image_url || null,
       base_label: h.base_label || '',
       base_g: h.base_g,
       grams: h.grams,
@@ -148,6 +163,7 @@ export default function NutritionAdd() {
       name: s.name,
       brand: s.brand,
       jan_code: s.jan_code,
+      image_url: s.image_url || null,
       base_label: s.base_label,
       base_g: s.base_g,
       grams: s.base_g,
@@ -263,6 +279,7 @@ export default function NutritionAdd() {
         <ul className="divide-y">
           {historyItems.map((h) => (
             <li key={h.id} className="px-3 py-2.5 flex items-center gap-2">
+              <Thumb url={h.image_url} />
               <button className="flex-1 min-w-0 text-left" onClick={() => setAmount({ mode: 'new', meal, source: itemSource(h), initItem: h })}>
                 <span className="block text-xs text-slate-400 truncate">{h.brand || ''}</span>
                 <span className="block font-bold truncate">{h.name}</span>
@@ -293,6 +310,7 @@ export default function NutritionAdd() {
         <ul className="divide-y">
           {fresults.map((food) => (
             <li key={food.id} className="px-3 py-2.5 flex items-center gap-2">
+              <Thumb url={food.image_url} />
               <button className="flex-1 min-w-0 text-left" onClick={() => setAmount({ mode: 'new', meal, source: foodSource(food) })}>
                 <span className="block text-xs text-slate-400 truncate">{food.brand || ''}</span>
                 <span className="block font-bold truncate">{food.name}</span>
@@ -369,12 +387,10 @@ export default function NutritionAdd() {
             </button>
             <a
               href="https://muse.ai"
-              target="_blank"
-              rel="noreferrer"
               className="block w-full mt-2 text-center text-white font-bold rounded-2xl py-3"
               style={{ background: ORANGE }}
             >
-              Museを開く
+              Museアプリを開く
             </a>
           </div>
         </div>

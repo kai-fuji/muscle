@@ -29,7 +29,7 @@ export default async function handler(req, res) {
         sql: `UPDATE foods SET
           jan_code = ?, name = ?, brand = ?, basis = ?, amount_g = ?,
           calories = ?, protein = ?, fat = ?, carbs = ?, sugar = ?, fiber = ?,
-          source = ?, memo = ?, updated_at = datetime('now')
+          source = ?, memo = ?, image_url = COALESCE(?, image_url), updated_at = datetime('now')
           WHERE id = ?`,
         args: [
           jan,
@@ -45,6 +45,7 @@ export default async function handler(req, res) {
           num(b.fiber),
           b.source ? String(b.source) : 'manual',
           b.memo ? String(b.memo) : '',
+          b.image_url ? String(b.image_url) : null,
           id,
         ],
       })

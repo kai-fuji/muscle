@@ -92,8 +92,8 @@ export default async function handler(req, res) {
       const meal = MEALS.includes(b.meal) ? b.meal : '朝食'
       const result = await db.execute({
         sql: `INSERT INTO nutrition_items
-          (date, meal, food_id, name, brand, jan_code, base_label, base_g, grams, percent, calories, protein, fat, carbs)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (date, meal, food_id, name, brand, jan_code, base_label, base_g, grams, percent, calories, protein, fat, carbs, image_url)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           b.date,
           meal,
@@ -109,6 +109,7 @@ export default async function handler(req, res) {
           num(b.protein),
           num(b.fat),
           num(b.carbs),
+          b.image_url ? String(b.image_url) : null,
         ],
       })
       await syncDayTotal(db, b.date)

@@ -5,6 +5,7 @@ import { api } from '../lib/client'
 
 const EMPTY = {
   jan_code: '',
+  image_url: '',
   name: '',
   brand: '',
   basis: 'per100g',
@@ -257,6 +258,12 @@ export default function Home() {
             value={form.memo}
             onChange={(e) => set('memo', e.target.value)}
           />
+          <input
+            className="border rounded-2xl px-3 py-2 col-span-2"
+            placeholder="画像URL（任意）"
+            value={form.image_url || ''}
+            onChange={(e) => set('image_url', e.target.value)}
+          />
           <div className="col-span-2 flex gap-2">
             <button
               type="submit"
@@ -292,6 +299,12 @@ export default function Home() {
         <ul className="divide-y">
           {visible.map((food) => (
             <li key={food.id} className="py-2 flex items-start gap-2">
+              {food.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={food.image_url} alt="" className="w-11 h-11 rounded-xl object-cover shrink-0 bg-[#f2f2f7] mt-0.5" />
+              ) : (
+                <span className="w-11 h-11 rounded-xl bg-[#e9e9ee] text-slate-400 shrink-0 flex items-center justify-center text-center leading-tight mt-0.5" style={{ fontSize: 9 }}>No<br />Image</span>
+              )}
               <div className="flex-1 min-w-0">
                 <div className="font-bold truncate">
                   {food.name}
