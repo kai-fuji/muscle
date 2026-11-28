@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/router'
 import Layout from '../components/Layout'
-import BarcodeScanner from '../components/BarcodeScanner'
+import AmountSheet, { itemSource } from '../components/AmountSheet'
 import { api, todayStr } from '../lib/client'
 
 // 栄養画面（カロミル式）
 // - 日次サマリー: カロリー＋PFCバーのみ（糖質・食物繊維・塩分は表示しない）
 // - 食事区分（朝食/昼食/夕食/間食）ごとにアイテム明細を持ち、合計は nutrition テーブルへAPI側で同期される
-// - 追加フロー: 履歴／検索／バーコード → 量指定シート（グラム⇔％ 連動）→ 即保存
+// - 追加フロー: 「＋」や「食事を記録」から記録画面（/nutrition-add・カロミル式の全画面）へ遷移
+// - 既存アイテムのタップ → 量指定シート（グラム⇔％ 連動）で編集
 // - アイテムの無い過去日は従来の日次合計＋PFCバーだけ表示する
 
 const MEALS = ['朝食', '昼食', '夕食', '間食']
 const DEFAULT_GOALS = { calories: 2350, protein: 117.5, fat: 52.2, carbs: 352.5 }
 const GOALS_KEY = 'mv3-nutrition-goals'
-const PERCENT_CHIPS = [50, 75, 100, 150, 200, 300]
 const ORANGE = '#ff9500'
 
 function round1(v) {
@@ -32,46 +33,6 @@ function itemPercent(item) {
   if (item.percent != null) return Math.round(item.percent)
   if (item.base_g && item.grams) return Math.round((item.grams / item.base_g) * 100)
   return null
-}
-
-// 食品（foods）→ 量指定シートの基準情報
-function foodSource(food) {
-  const base_g = food.basis === 'package' ? food.amount_g || 100 : 100
-  return {
-    food_id: food.id,
-    name: food.name,
-    brand: food.brand || '',
-    jan_code: food.jan_code || null,
-    base_label: food.basis === 'package' ? `1袋・1個${food.amount_g ? ` ${food.amount_g}g` : ''}` : '100g',
-    base_g,
-    base: {
-      calories: food.calories || 0,
-      protein: food.protein || 0,
-      fat: food.fat || 0,
-      carbs: food.carbs || 0,
-    },
-  }
-}
-
-// 履歴アイテム／既存アイテム → 量指定シートの基準情報（保存済み栄養素を基準量あたりへ戻す）
-function itemSource(item) {
-  const base_g = item.base_g || item.grams || 100
-  const grams = item.grams || base_g
-  const f = grams > 0 ? base_g / grams : 1
-  return {
-    food_id: item.food_id || null,
-    name: item.name,
-    brand: item.brand || '',
-    jan_code: item.jan_code || null,
-    base_label: item.base_label || (base_g ? `${base_g}g` : ''),
-    base_g,
-    base: {
-      calories: (item.calories || 0) * f,
-      protein: (item.protein || 0) * f,
-      fat: (item.fat || 0) * f,
-      carbs: (item.carbs || 0) * f,
-    },
-  }
 }
 
 function Bar({ label, value, goal, unit, color }) {
@@ -94,21 +55,13 @@ function Bar({ label, value, goal, unit, color }) {
 }
 
 export default function Nutrition() {
+  const router = useRouter()
   const [date, setDate] = useState(todayStr())
   const [items, setItems] = useState([])
   const [dayTotal, setDayTotal] = useState(null) // nutrition テーブルの日次合計（アイテムが無い日用）
   const [goals, setGoals] = useState(DEFAULT_GOALS)
   const [editingGoals, setEditingGoals] = useState(false)
   const [message, setMessage] = useState('')
-
-  // 追加シート
-  const [addMeal, setAddMeal] = useState(null) // null=閉じている
-  const [tab, setTab] = useState('history')
-  const [historyItems, setHistoryItems] = useState([])
-  const [fq, setFq] = useState('')
-  const [fresults, setFresults] = useState([])
-  const [showScanner, setShowScanner] = useState(false)
-  const [barcodeMsg, setBarcodeMsg] = useState('')
 
   // 量指定シート: {mode:'new'|'edit', itemId?, meal, source}
   const [amount, setAmount] = useState(null)
@@ -146,6 +99,11 @@ export default function Nutrition() {
     loadDay(date)
   }, [date, loadDay])
 
+  // 記録画面から戻ってきた日付を引き継ぐ
+  useEffect(() => {
+    if (router.isReady && router.query.date) setDate(router.query.date)
+  }, [router.isReady, router.query.date])
+
   const totals = useMemo(() => {
     if (items.length > 0) {
       return {
@@ -167,77 +125,8 @@ export default function Nutrition() {
     })
   }, [totals])
 
-  // 履歴タブを開いたら履歴を取得
-  useEffect(() => {
-    if (addMeal && tab === 'history') {
-      ;(async () => {
-        const res = await api('/api/nutrition-items?history=1')
-        if (res.ok) setHistoryItems(await res.json())
-      })()
-    }
-  }, [addMeal, tab])
-
-  // 食品検索
-  useEffect(() => {
-    if (!addMeal || tab !== 'search') return
-    if (!fq) {
-      setFresults([])
-      return
-    }
-    const t = setTimeout(async () => {
-      const res = await api(`/api/foods?q=${encodeURIComponent(fq)}`)
-      if (res.ok) setFresults((await res.json()).slice(0, 10))
-    }, 250)
-    return () => clearTimeout(t)
-  }, [fq, addMeal, tab])
-
   function openAdd(meal) {
-    setAddMeal(meal)
-    setTab('history')
-    setBarcodeMsg('')
-    setMessage('')
-  }
-
-  async function quickAdd(hist) {
-    const res = await api('/api/nutrition-items', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        date,
-        meal: addMeal,
-        food_id: hist.food_id || null,
-        name: hist.name,
-        brand: hist.brand || '',
-        jan_code: hist.jan_code || null,
-        base_label: hist.base_label || '',
-        base_g: hist.base_g,
-        grams: hist.grams,
-        percent: hist.percent,
-        calories: hist.calories,
-        protein: hist.protein,
-        fat: hist.fat,
-        carbs: hist.carbs,
-      }),
-    })
-    if (res.ok) {
-      setAddMeal(null)
-      loadDay(date)
-    } else {
-      setMessage('追加に失敗しました')
-    }
-  }
-
-  async function handleScan(code) {
-    setShowScanner(false)
-    const res = await api(`/api/foods?jan=${encodeURIComponent(code)}`)
-    if (res.ok) {
-      const rows = await res.json()
-      if (rows.length > 0) {
-        setAmount({ mode: 'new', meal: addMeal, source: foodSource(rows[0]) })
-        return
-      }
-    }
-    setBarcodeMsg(`JAN ${code} は未登録です。食品DBタブから登録できます。`)
+    router.push(`/nutrition-add?date=${date}&meal=${encodeURIComponent(meal)}`)
   }
 
   async function deleteItem(item) {
@@ -435,126 +324,6 @@ export default function Nutrition() {
       </details>
       {message && <p className="text-sm text-slate-600 mb-4">{message}</p>}
 
-      {/* 追加シート */}
-      {addMeal && (
-        <div className="fixed inset-0 z-40 bg-black/50 flex items-end sm:items-center justify-center" onClick={() => setAddMeal(null)}>
-          <div
-            className="bg-white w-full sm:max-w-md rounded-t-[22px] sm:rounded-[22px] p-4 max-h-[88vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <span className="font-extrabold">{addMeal}に追加</span>
-              <div className="flex items-center gap-2">
-                <select value={addMeal} onChange={(e) => setAddMeal(e.target.value)} className="border border-black/10 rounded-xl px-2 py-1 text-sm font-bold">
-                  {MEALS.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-                <button onClick={() => setAddMeal(null)} className="text-slate-400 font-bold text-xl px-2" aria-label="閉じる">×</button>
-              </div>
-            </div>
-
-            <div className="flex bg-black/5 rounded-full p-1 mb-3">
-              {[
-                ['history', '履歴'],
-                ['search', '検索'],
-                ['barcode', 'バーコード'],
-              ].map(([t, label]) => (
-                <button
-                  key={t}
-                  onClick={() => setTab(t)}
-                  className={`flex-1 rounded-full py-1.5 text-sm font-bold ${tab === t ? 'bg-white shadow-sm' : 'text-slate-500'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {tab === 'history' && (
-              <ul className="divide-y">
-                {historyItems.map((h) => (
-                  <li key={h.id} className="py-2 flex items-center gap-2">
-                    <button
-                      className="flex-1 min-w-0 text-left"
-                      onClick={() => setAmount({ mode: 'new', meal: addMeal, source: itemSource(h), initItem: h })}
-                    >
-                      <span className="block text-xs text-slate-400">{h.brand || ''}</span>
-                      <span className="block font-bold truncate">{h.name}</span>
-                      <span className="block text-xs text-slate-400">
-                        {h.date} ・ {h.grams != null ? `${round1(h.grams)}g` : ''}
-                        {itemPercent(h) != null ? `（${itemPercent(h)}%）` : ''}
-                      </span>
-                    </button>
-                    <span className="text-sm font-bold whitespace-nowrap">{Math.round(h.calories)} kcal</span>
-                    <button
-                      onClick={() => quickAdd(h)}
-                      className="w-8 h-8 rounded-full text-white font-bold text-lg leading-none shrink-0"
-                      style={{ background: ORANGE }}
-                      aria-label="同じ量で追加"
-                    >
-                      ＋
-                    </button>
-                  </li>
-                ))}
-                {historyItems.length === 0 && (
-                  <li className="py-6 text-center text-slate-400 text-sm">履歴がありません。検索タブから追加すると履歴に残ります。</li>
-                )}
-              </ul>
-            )}
-
-            {tab === 'search' && (
-              <div>
-                <input
-                  className="w-full border border-black/10 rounded-2xl px-3 py-2 text-sm mb-2"
-                  placeholder="食品名で検索（食品DBから）"
-                  value={fq}
-                  onChange={(e) => setFq(e.target.value)}
-                />
-                <ul className="divide-y">
-                  {fresults.map((food) => (
-                    <li key={food.id}>
-                      <button
-                        className="w-full py-2 flex items-center gap-2 text-left"
-                        onClick={() => setAmount({ mode: 'new', meal: addMeal, source: foodSource(food) })}
-                      >
-                        <span className="flex-1 min-w-0">
-                          <span className="block font-bold truncate">{food.name}</span>
-                          <span className="block text-xs text-slate-400">
-                            {food.brand ? `${food.brand} ・ ` : ''}
-                            {food.basis === 'package' ? `1袋・1個${food.amount_g ? ` ${food.amount_g}g` : ''}` : '100g'}あたり
-                          </span>
-                        </span>
-                        <span className="text-sm font-bold whitespace-nowrap">
-                          {food.calories} kcal
-                          <span className="block text-xs text-slate-400 font-semibold">P{food.protein} F{food.fat} C{food.carbs}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                  {fq && fresults.length === 0 && (
-                    <li className="py-4 text-center text-slate-400 text-sm">見つかりませんでした。食品DBタブから登録できます。</li>
-                  )}
-                </ul>
-              </div>
-            )}
-
-            {tab === 'barcode' && (
-              <div>
-                <button
-                  onClick={() => setShowScanner(true)}
-                  className="w-full text-white font-bold rounded-2xl py-3"
-                  style={{ background: ORANGE }}
-                >
-                  バーコードを読み取る
-                </button>
-                {barcodeMsg && <p className="text-sm text-slate-600 mt-3">{barcodeMsg}</p>}
-                <p className="text-xs text-slate-400 mt-2">読み取ったJANで食品DBを検索します。未登録なら食品DBタブでJAN入りのまま登録できます。</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* 量指定シート */}
       {amount && (
         <AmountSheet
@@ -563,160 +332,12 @@ export default function Nutrition() {
           onClose={() => setAmount(null)}
           onSaved={() => {
             setAmount(null)
-            setAddMeal(null)
             loadDay(date)
           }}
           onDelete={amount.mode === 'edit' ? () => deleteItem(amount.initItem) : null}
           date={date}
         />
       )}
-
-      {showScanner && <BarcodeScanner onScan={handleScan} onClose={() => setShowScanner(false)} />}
     </Layout>
-  )
-}
-
-function AmountSheet({ target, onClose, onSaved, onDelete, date }) {
-  const { source } = target
-  const base_g = source.base_g || 100
-  const initGrams = target.initItem?.grams ?? base_g
-  const [grams, setGrams] = useState(String(initGrams))
-  const [percent, setPercent] = useState(String(Math.round((initGrams / base_g) * 100)))
-  const [saving, setSaving] = useState(false)
-
-  const g = parseFloat(grams) || 0
-  const ratio = base_g > 0 ? g / base_g : 0
-  const preview = {
-    calories: source.base.calories * ratio,
-    protein: source.base.protein * ratio,
-    fat: source.base.fat * ratio,
-    carbs: source.base.carbs * ratio,
-  }
-
-  function changeGrams(v) {
-    setGrams(v)
-    const gv = parseFloat(v)
-    if (!Number.isNaN(gv) && base_g > 0) setPercent(String(Math.round((gv / base_g) * 100)))
-  }
-  function changePercent(v) {
-    setPercent(v)
-    const pv = parseFloat(v)
-    if (!Number.isNaN(pv)) setGrams(String(round1((base_g * pv) / 100)))
-  }
-
-  async function save() {
-    setSaving(true)
-    const body = {
-      grams: g,
-      percent: base_g > 0 ? Math.round((g / base_g) * 100) : null,
-      calories: Math.round(preview.calories),
-      protein: round1(preview.protein),
-      fat: round1(preview.fat),
-      carbs: round1(preview.carbs),
-    }
-    let res
-    if (target.mode === 'edit') {
-      res = await api('/api/nutrition-items', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: target.itemId, ...body }),
-      })
-    } else {
-      res = await api('/api/nutrition-items', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          date,
-          meal: target.meal,
-          food_id: source.food_id,
-          name: source.name,
-          brand: source.brand,
-          jan_code: source.jan_code,
-          base_label: source.base_label,
-          base_g,
-          ...body,
-        }),
-      })
-    }
-    setSaving(false)
-    if (res.ok) onSaved()
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose}>
-      <div
-        className="bg-white w-full sm:max-w-md rounded-t-[22px] sm:rounded-[22px] p-4 max-h-[88vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between mb-1">
-          <div className="min-w-0">
-            <div className="font-extrabold truncate">{source.name}</div>
-            <div className="text-xs text-slate-400">
-              {source.brand ? `${source.brand} ・ ` : ''}基準: {source.base_label || `${base_g}g`}（{Math.round(source.base.calories)} kcal）
-            </div>
-          </div>
-          <button onClick={onClose} className="text-slate-400 font-bold text-xl px-2" aria-label="閉じる">×</button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 mt-3">
-          <label className="block">
-            <span className="text-xs text-slate-400 font-bold">量（g）</span>
-            <input
-              className="w-full border border-black/10 rounded-2xl px-3 py-2.5 text-lg font-bold"
-              inputMode="decimal"
-              value={grams}
-              onChange={(e) => changeGrams(e.target.value)}
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs text-slate-400 font-bold">基準比（％）</span>
-            <input
-              className="w-full border border-black/10 rounded-2xl px-3 py-2.5 text-lg font-bold"
-              inputMode="decimal"
-              value={percent}
-              onChange={(e) => changePercent(e.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="flex gap-1.5 mt-2">
-          {PERCENT_CHIPS.map((p) => (
-            <button
-              key={p}
-              onClick={() => changePercent(String(p))}
-              className={`flex-1 rounded-full py-1.5 text-sm font-bold border ${
-                Math.round((g / base_g) * 100) === p
-                  ? 'text-white border-transparent'
-                  : 'border-black/10 text-slate-500'
-              }`}
-              style={Math.round((g / base_g) * 100) === p ? { background: ORANGE } : {}}
-            >
-              {p}%
-            </button>
-          ))}
-        </div>
-
-        <div className="bg-[#f2f2f7] rounded-2xl p-3 mt-3 flex justify-around text-center">
-          <div><div className="text-xl font-extrabold">{Math.round(preview.calories)}</div><div className="text-xs text-slate-400 font-bold">kcal</div></div>
-          <div><div className="text-xl font-extrabold">{round1(preview.protein)}g</div><div className="text-xs text-slate-400 font-bold">たんぱく質</div></div>
-          <div><div className="text-xl font-extrabold">{round1(preview.fat)}g</div><div className="text-xs text-slate-400 font-bold">脂質</div></div>
-          <div><div className="text-xl font-extrabold">{round1(preview.carbs)}g</div><div className="text-xs text-slate-400 font-bold">炭水化物</div></div>
-        </div>
-
-        <button
-          onClick={save}
-          disabled={saving || g <= 0}
-          className="w-full text-white font-bold rounded-2xl py-3 mt-3 disabled:opacity-50"
-          style={{ background: ORANGE }}
-        >
-          {target.mode === 'edit' ? '変更を保存' : '追加する'}
-        </button>
-        {onDelete && (
-          <button onClick={onDelete} className="w-full text-[#ff453a] font-bold rounded-2xl py-2.5 mt-2 border border-[#ff453a]/40">
-            この記録を削除
-          </button>
-        )}
-      </div>
-    </div>
   )
 }

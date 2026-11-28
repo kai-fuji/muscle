@@ -29,7 +29,7 @@ export default async function handler(req, res) {
           args: [`%${q}%`, `%${q}%`],
         })
       } else {
-        result = await db.execute('SELECT * FROM foods ORDER BY updated_at DESC LIMIT 200')
+        result = await db.execute('SELECT * FROM foods WHERE id > 0 ORDER BY id DESC LIMIT 200')
       }
       return res.status(200).json(result.rows || [])
     } catch (error) {
