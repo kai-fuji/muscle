@@ -45,25 +45,40 @@ export default async function handler(req, res) {
         sql: 'SELECT date, steps, distance_m, active_kcal FROM daily_steps WHERE date >= ? AND date <= ? ORDER BY date ASC',
         args: [from, to],
       })
-      const training = await db.execute({
-        sql: 'SELECT DISTINCT date FROM training WHERE date >= ? AND date <= ? ORDER BY date ASC',
-        args: [from, to],
-      })
-      // トレーニング消費（セット・レップ方式）を日ごとに計算する
-      const setRows = await db.execute({
-        sql: 'SELECT date, exercise, reps FROM training WHERE date >= ? AND date <= ?',
-        args: [from, to],
-      })
+      // トレーニング消費（セット・レップ方式）を日ごとに計算する。
+      // training テーブルは行数が多い範囲を一括で読むと極端に遅くなるため、
+      // 月ごとに小分けして並列に読む（/api/training の全件読みと同じ方式）。
+      const windows = []
+      {
+        let cur = from
+        while (cur <= to) {
+          const [y, m] = cur.split('-').map(Number)
+          const endOfMonth = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+          const wEnd = endOfMonth < to ? endOfMonth : to
+          windows.push([cur, wEnd])
+          cur = shiftDate(wEnd, 1)
+        }
+      }
+      const chunkResults = await Promise.all(
+        windows.map(([f, t]) =>
+          db.execute({
+            sql: 'SELECT date, exercise, reps FROM training WHERE date >= ? AND date <= ?',
+            args: [f, t],
+          })
+        )
+      )
       const byDate = new Map()
-      for (const r of setRows.rows || []) {
-        if (!byDate.has(r.date)) byDate.set(r.date, [])
-        byDate.get(r.date).push(r)
+      for (const cr of chunkResults) {
+        for (const r of cr.rows || []) {
+          if (!byDate.has(r.date)) byDate.set(r.date, [])
+          byDate.get(r.date).push(r)
+        }
       }
       const training_kcal = {}
       for (const [d, sets] of byDate) training_kcal[d] = trainingKcalForSets(sets)
       return res.status(200).json({
         days: result.rows || [],
-        training_dates: (training.rows || []).map((r) => r.date),
+        training_dates: [...byDate.keys()].sort(),
         training_kcal,
       })
     } catch (error) {

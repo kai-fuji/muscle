@@ -4,7 +4,7 @@ import Link from 'next/link'
 import Layout from '../components/Layout'
 import AmountSheet, { itemSource } from '../components/AmountSheet'
 import { api, todayStr } from '../lib/client'
-import { fetchActivityContext, linkedTarget, patternTarget, PATTERN_HIGH } from '../lib/activity'
+import { fetchActivityContext, linkedTarget, patternTarget, PATTERN_HIGH, avgStepsKindLabel } from '../lib/activity'
 
 // 栄養画面（カロミル式）
 // - 日次サマリー: カロリー＋PFCバーのみ（糖質・食物繊維・塩分は表示しない）
@@ -141,7 +141,7 @@ export default function Nutrition() {
         if (cancelled) return
         const usePattern = pattern && phase === 'cut'
         const info = usePattern ? patternTarget(ctx, date) : linkedTarget(ctx, phase)
-        setActivity(info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, isPattern: usePattern } : null)
+        setActivity(info ? { ...info, avgSteps: ctx.avgSteps, avgStepsKind: ctx.avgStepsKind, trainingToday: ctx.trainingToday, isPattern: usePattern } : null)
       })
       .catch(() => {
         if (!cancelled) setActivity(null)
@@ -311,7 +311,7 @@ export default function Nutrition() {
         </div>
         {autoTarget && activity && (
           <Link href="/steps" className="block text-xs text-slate-400 font-semibold mt-2">
-            推定消費 {activity.tdee} kcal（歩数平均 {activity.avgSteps != null ? activity.avgSteps.toLocaleString('ja-JP') : '—'} 歩{activity.trainingToday ? '・トレーニング日' : ''}）{activity.isPattern ? `・曜日パターン ${activity.delta}（${activity.delta === PATTERN_HIGH ? '高めの日' : '低めの日'}）` : ''}から自動計算 ›
+            推定消費 {activity.tdee} kcal（{avgStepsKindLabel(activity.avgStepsKind)} {activity.avgSteps != null ? activity.avgSteps.toLocaleString('ja-JP') : '—'} 歩{activity.trainingToday ? '・トレーニング日' : ''}）{activity.isPattern ? `・曜日パターン ${activity.delta}（${activity.delta === PATTERN_HIGH ? '高めの日' : '低めの日'}）` : ''}から自動計算 ›
           </Link>
         )}
         <div className="h-2.5 bg-black/5 rounded-full mt-3 mb-4 overflow-hidden">

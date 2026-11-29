@@ -21,6 +21,7 @@ import {
   linkedTarget,
   patternTarget,
   PATTERN_HIGH,
+  avgStepsKindLabel,
   kcalPerStep,
   shiftDateStr,
   buildDailySeries,
@@ -76,21 +77,27 @@ function movingAverage(values, window = 7) {
   })
 }
 
-// 目標計算用の歩数平均（栄養画面と同じルール: 前日までの7日、足りなければ14日）
+// 目標計算用の歩数平均（栄養画面と同じルール: 平日／休日を分け、前日までの14日から同じ区分の日を平均）
 function avgStepsBefore(byDate, dateStr) {
-  const collect = (n) => {
-    const out = []
-    for (let i = 1; i <= n; i++) {
-      const s = byDate.get(shiftDateStr(dateStr, -i))
-      if (s != null) out.push(s)
-    }
-    return out
+  const isWeekendDow = (dow) => dow === 0 || dow === 6
+  const targetIsWeekend = isWeekendDow(new Date(`${dateStr}T00:00:00`).getDay())
+  const prev14 = []
+  for (let i = 1; i <= 14; i++) {
+    const ds = shiftDateStr(dateStr, -i)
+    const s = byDate.get(ds)
+    if (s != null) prev14.push({ steps: s, weekend: isWeekendDow(new Date(`${ds}T00:00:00`).getDay()) })
   }
-  const last7 = collect(7)
-  if (last7.length >= 3) return Math.round(last7.reduce((a, b) => a + b, 0) / last7.length)
-  const last14 = collect(14)
-  if (last14.length >= 3) return Math.round(last14.reduce((a, b) => a + b, 0) / last14.length)
-  return null
+  const sameKind = prev14.filter((x) => x.weekend === targetIsWeekend)
+  if (sameKind.length >= 3) {
+    return {
+      avgSteps: Math.round(sameKind.reduce((a, b) => a + b.steps, 0) / sameKind.length),
+      kind: targetIsWeekend ? 'weekend' : 'weekday',
+    }
+  }
+  if (prev14.length >= 3) {
+    return { avgSteps: Math.round(prev14.reduce((a, b) => a + b.steps, 0) / prev14.length), kind: 'all' }
+  }
+  return { avgSteps: null, kind: null }
 }
 
 export default function Steps() {
@@ -116,23 +123,39 @@ export default function Steps() {
     if (s.phase && PHASE_LABEL[s.phase]) setPhase(s.phase)
     ;(async () => {
       try {
-        const [stepsRes, bodyRes, inbodyRes, intakeRes] = await Promise.all([
-          api(`/api/steps?from=${shiftDateStr(today, -370)}&to=${today}`),
+        const [bodyRes, inbodyRes, intakeRes] = await Promise.all([
           api('/api/body-data'),
           api('/api/inbody'),
           api(`/api/nutrition?from=${shiftDateStr(today, -70)}&to=${today}`),
         ])
-        if (stepsRes.ok) {
-          const data = await stepsRes.json()
-          setDays(data.days || [])
-          setTrainingDates(new Set(data.training_dates || []))
-          setTrainingKcalMap(data.training_kcal || {})
-        }
         if (bodyRes.ok) setBodyRows(await bodyRes.json())
         if (inbodyRes.ok) setInbodyRows(await inbodyRes.json())
         if (intakeRes.ok) setIntakeRows(await intakeRes.json())
       } catch {}
+      // 歩数は小分けに読む: まず直近100日を表示し、古い分は背景で100日ずつ遡ってマージする
+      const mergeSteps = (data) => {
+        if (!data) return
+        setDays((prev) => {
+          const map = new Map(prev.map((d) => [d.date, d]))
+          for (const d of data.days || []) map.set(d.date, d)
+          return [...map.values()].sort((a, b) => (a.date < b.date ? -1 : 1))
+        })
+        setTrainingDates((prev) => new Set([...prev, ...(data.training_dates || [])]))
+        setTrainingKcalMap((prev) => ({ ...prev, ...(data.training_kcal || {}) }))
+      }
+      try {
+        const first = await api(`/api/steps?from=${shiftDateStr(today, -99)}&to=${today}`)
+        if (first.ok) mergeSteps(await first.json())
+      } catch {}
       setLoaded(true)
+      let end = shiftDateStr(today, -100)
+      for (let i = 0; i < 3; i++) {
+        try {
+          const r = await api(`/api/steps?from=${shiftDateStr(end, -99)}&to=${end}`)
+          if (r.ok) mergeSteps(await r.json())
+        } catch {}
+        end = shiftDateStr(end, -100)
+      }
     })()
   }, [today])
 
@@ -157,16 +180,17 @@ export default function Steps() {
     const bw = asOfRow(bodyRows, today, 'weight')
     const weightKg = bw ? Number(bw.weight) : null
     const todayRow = series.find((r) => r.date === today)
+    const stepAvg = avgStepsBefore(byDate, today)
     const ctx = {
       bmr: todayRow ? todayRow.bmr : null,
       weightKg,
-      avgSteps: avgStepsBefore(byDate, today),
+      avgSteps: stepAvg.avgSteps,
       trainingToday: trainingDates.has(today),
       trainingKcal: trainingKcalMap[today] ?? null,
     }
     const usePattern = pattern && phase === 'cut'
     const info = usePattern ? patternTarget(ctx, today) : linkedTarget(ctx, phase)
-    return info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, bmr: ctx.bmr, isPattern: usePattern } : null
+    return info ? { ...info, avgSteps: ctx.avgSteps, avgStepsKind: stepAvg.kind, trainingToday: ctx.trainingToday, bmr: ctx.bmr, isPattern: usePattern } : null
   }, [days, bodyRows, series, trainingDates, trainingKcalMap, phase, pattern, today])
 
   const chartRows = useMemo(() => {
@@ -376,7 +400,7 @@ export default function Steps() {
                 <span className="font-bold">{fmt(targetInfo.base)} kcal</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">歩数分（直近7日平均 {fmt(targetInfo.avgSteps)} 歩）</span>
+                <span className="text-slate-500">歩数分（{avgStepsKindLabel(targetInfo.avgStepsKind)} {fmt(targetInfo.avgSteps)} 歩）</span>
                 <span className="font-bold">{fmt(targetInfo.stepsKcal)} kcal</span>
               </div>
               <div className="flex justify-between">
@@ -459,7 +483,7 @@ export default function Steps() {
         ) : (
           <p className="text-sm text-slate-400">{loaded ? '推定消費を計算できるデータがまだありません。' : '読み込み中…'}</p>
         )}
-        <p className="text-xs text-slate-400 mt-1">各日の実歩数から計算した推定消費です（目標計算用の7日平均ベースとは別計算）。</p>
+        <p className="text-xs text-slate-400 mt-1">各日の実歩数から計算した推定消費です（目標計算用の平均ベースとは別計算）。</p>
       </div>
 
       {/* 収支チェック */}
@@ -564,7 +588,7 @@ export default function Steps() {
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <div className="font-extrabold mb-1 text-sm">計算の前提</div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分はセット・レップ方式で、種目の大きさによる1セット単価（大24・中16・小13 kcal）にレップ補正（12回基準で0.7〜1.4倍）を掛けて合計します。休憩時間は計算に入れません。目標計算の歩数平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。曜日パターン（減量期）は、推定消費に対して土・日・月は −100 kcal、火〜金は −400 kcal として目標を作ります。
+          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分はセット・レップ方式で、種目の大きさによる1セット単価（大24・中16・小13 kcal）にレップ補正（12回基準で0.7〜1.4倍）を掛けて合計します。休憩時間は計算に入れません。目標計算の歩数平均は「前日までの直近14日」から対象日と同じ区分（平日／休日）の日だけを平均するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。曜日パターン（減量期）は、推定消費に対して土・日・月は −100 kcal、火〜金は −400 kcal として目標を作ります。
         </p>
       </div>
     </Layout>
