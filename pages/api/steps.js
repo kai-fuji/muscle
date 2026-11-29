@@ -6,6 +6,26 @@ import { requireAuth } from '../../lib/auth'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
+// トレーニング消費（セット・レップ方式）
+// 種目の大きさで「1セット単価」を持ち、レップ数で補正する（12回を基準、0.7〜1.4倍）。
+// 休憩時間は見ないので、インターバルのばらつきに影響されない。
+export function exerciseSetKcal(name) {
+  if (/レイズ|カール/.test(name)) return 13 // 小: 単関節・小筋群
+  if (/プレス|スクワット|デッドリフト|ベントオーバー|ローイング/.test(name)) return 24 // 大: 多関節・大筋群
+  return 16 // 中: その他（エクステンション、腹筋など）
+}
+
+export function trainingKcalForSets(sets) {
+  // sets: [{exercise, reps}]
+  let total = 0
+  for (const s of sets) {
+    const reps = s.reps == null ? 12 : Number(s.reps)
+    const factor = Math.min(1.4, Math.max(0.7, reps / 12))
+    total += exerciseSetKcal(s.exercise) * factor
+  }
+  return Math.round(total)
+}
+
 function shiftDate(dateStr, delta) {
   const d = new Date(`${dateStr}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + delta)
@@ -29,9 +49,22 @@ export default async function handler(req, res) {
         sql: 'SELECT DISTINCT date FROM training WHERE date >= ? AND date <= ? ORDER BY date ASC',
         args: [from, to],
       })
+      // トレーニング消費（セット・レップ方式）を日ごとに計算する
+      const setRows = await db.execute({
+        sql: 'SELECT date, exercise, reps FROM training WHERE date >= ? AND date <= ?',
+        args: [from, to],
+      })
+      const byDate = new Map()
+      for (const r of setRows.rows || []) {
+        if (!byDate.has(r.date)) byDate.set(r.date, [])
+        byDate.get(r.date).push(r)
+      }
+      const training_kcal = {}
+      for (const [d, sets] of byDate) training_kcal[d] = trainingKcalForSets(sets)
       return res.status(200).json({
         days: result.rows || [],
         training_dates: (training.rows || []).map((r) => r.date),
+        training_kcal,
       })
     } catch (error) {
       console.error(error)

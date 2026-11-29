@@ -95,6 +95,7 @@ export default function Steps() {
   const today = todayStr()
   const [days, setDays] = useState([])
   const [trainingDates, setTrainingDates] = useState(new Set())
+  const [trainingKcalMap, setTrainingKcalMap] = useState({})
   const [bodyRows, setBodyRows] = useState([])
   const [inbodyRows, setInbodyRows] = useState([])
   const [intakeRows, setIntakeRows] = useState([])
@@ -121,6 +122,7 @@ export default function Steps() {
           const data = await stepsRes.json()
           setDays(data.days || [])
           setTrainingDates(new Set(data.training_dates || []))
+          setTrainingKcalMap(data.training_kcal || {})
         }
         if (bodyRes.ok) setBodyRows(await bodyRes.json())
         if (inbodyRes.ok) setInbodyRows(await inbodyRes.json())
@@ -136,8 +138,8 @@ export default function Steps() {
   }
 
   const series = useMemo(
-    () => buildDailySeries(days, trainingDates, bodyRows, inbodyRows),
-    [days, trainingDates, bodyRows, inbodyRows]
+    () => buildDailySeries(days, trainingDates, bodyRows, inbodyRows, trainingKcalMap),
+    [days, trainingDates, bodyRows, inbodyRows, trainingKcalMap]
   )
 
   // 今日の目標（栄養画面と同じ計算）
@@ -151,10 +153,11 @@ export default function Steps() {
       weightKg,
       avgSteps: avgStepsBefore(byDate, today),
       trainingToday: trainingDates.has(today),
+      trainingKcal: trainingKcalMap[today] ?? null,
     }
     const info = linkedTarget(ctx, phase)
     return info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, bmr: ctx.bmr } : null
-  }, [days, bodyRows, series, trainingDates, phase, today])
+  }, [days, bodyRows, series, trainingDates, trainingKcalMap, phase, today])
 
   const chartRows = useMemo(() => {
     if (period === 'all') return series
@@ -514,7 +517,7 @@ export default function Steps() {
                 </span>
                 {trainingDates.has(d.date) && (
                   <span className="text-[11px] font-extrabold rounded-full px-2 py-0.5 shrink-0" style={{ background: '#e5f8ec', color: GREEN_DARK }}>
-                    トレーニング
+                    トレーニング{trainingKcalMap[d.date] != null ? ` +${trainingKcalMap[d.date]}` : ''}
                   </span>
                 )}
               </li>
@@ -526,7 +529,7 @@ export default function Steps() {
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <div className="font-extrabold mb-1 text-sm">計算の前提</div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分は1回 +200 kcal の固定推定です。目標計算の歩数平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。
+          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分はセット・レップ方式で、種目の大きさによる1セット単価（大24・中16・小13 kcal）にレップ補正（12回基準で0.7〜1.4倍）を掛けて合計します。休憩時間は計算に入れません。目標計算の歩数平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。
         </p>
       </div>
     </Layout>
