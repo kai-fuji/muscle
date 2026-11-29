@@ -30,6 +30,18 @@ const LINKS = [
     ),
   },
   {
+    href: '/steps',
+    label: '歩数・活動量',
+    desc: '歩数の推移と目標カロリーの自動計算',
+    color: '#34c759',
+    icon: (
+      <svg {...P}>
+        <circle cx="13" cy="4" r="2" />
+        <path d="M12 7l-1.5 4L8 13.5M10.5 11l2.5 2 1 4.5M12 7l2.5 2L17 8.5M10.5 11L9 15.5 7 19" />
+      </svg>
+    ),
+  },
+  {
     href: '/exercises',
     label: '種目マスター',
     desc: '種目の追加・削除',
