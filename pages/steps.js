@@ -6,6 +6,8 @@ import {
   PointElement,
   LineElement,
   BarElement,
+  BarController,
+  LineController,
   Tooltip,
   Legend,
 } from 'chart.js'
@@ -28,7 +30,8 @@ import {
 // - 歩数連動の目標カロリー（推定消費の内訳）と連動 ON/OFF
 // - 栄養画面の目標は、この連動が ON のとき日ごとに自動計算される
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Legend)
+// 汎用 Chart コンポーネント（棒＋線の複合）はコントローラの明示登録が必要
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, BarController, LineController, Tooltip, Legend)
 
 const GREEN = '#34c759'
 const GREEN_DARK = '#248a3d'
