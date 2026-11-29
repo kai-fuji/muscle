@@ -337,10 +337,7 @@ export default function Nutrition() {
       {MEALS.map((meal) => {
         const mealItems = items.filter((i) => i.meal === meal)
         const subtotal = mealItems.reduce((s, i) => s + (i.calories || 0), 0)
-        const mealPfc = mealItems.reduce(
-          (a, i) => ({ p: a.p + (i.protein || 0), f: a.f + (i.fat || 0), c: a.c + (i.carbs || 0) }),
-          { p: 0, f: 0, c: 0 }
-        )
+
         return (
           <div key={meal} className={cardCls}>
             <div className="flex items-center justify-between mb-1">
@@ -374,6 +371,11 @@ export default function Nutrition() {
                             {item.grams != null ? `${round1(item.grams)}g` : ''}
                             {pct != null ? `（${pct}%）` : ''}
                           </span>
+                          <span className="block text-xs font-bold mt-0.5">
+                            <span style={{ color: '#ff2d55' }}>P {round1(item.protein || 0)}g</span>
+                            <span className="ml-2" style={{ color: '#d9a400' }}>F {round1(item.fat || 0)}g</span>
+                            <span className="ml-2" style={{ color: '#32ade6' }}>C {round1(item.carbs || 0)}g</span>
+                          </span>
                         </span>
                         <span className="text-sm font-bold">{Math.round(item.calories)} kcal</span>
                       </button>
@@ -381,17 +383,6 @@ export default function Nutrition() {
                   )
                 })}
               </ul>
-            )}
-            {mealItems.length > 0 && (
-              <div className="mt-1 pt-2 border-t border-black/5 flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-400">合計</span>
-                <span className="font-bold text-slate-500">
-                  {Math.round(subtotal)} kcal
-                  <span className="ml-2.5" style={{ color: '#ff2d55' }}>P {round1(mealPfc.p)}g</span>
-                  <span className="ml-2.5" style={{ color: '#d9a400' }}>F {round1(mealPfc.f)}g</span>
-                  <span className="ml-2.5" style={{ color: '#32ade6' }}>C {round1(mealPfc.c)}g</span>
-                </span>
-              </div>
             )}
           </div>
         )
