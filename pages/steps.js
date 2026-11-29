@@ -19,6 +19,8 @@ import {
   loadGoalsSettings,
   saveGoalsSettings,
   linkedTarget,
+  patternTarget,
+  PATTERN_HIGH,
   kcalPerStep,
   shiftDateStr,
   buildDailySeries,
@@ -100,6 +102,7 @@ export default function Steps() {
   const [inbodyRows, setInbodyRows] = useState([])
   const [intakeRows, setIntakeRows] = useState([])
   const [linked, setLinked] = useState(false)
+  const [pattern, setPattern] = useState(false)
   const [phase, setPhase] = useState('cut')
   const [loaded, setLoaded] = useState(false)
   const [period, setPeriod] = useState('30')
@@ -109,6 +112,7 @@ export default function Steps() {
   useEffect(() => {
     const s = loadGoalsSettings()
     setLinked(!!s.linked)
+    setPattern(!!s.pattern)
     if (s.phase && PHASE_LABEL[s.phase]) setPhase(s.phase)
     ;(async () => {
       try {
@@ -137,6 +141,11 @@ export default function Steps() {
     saveGoalsSettings({ linked: v })
   }
 
+  function togglePattern(v) {
+    setPattern(v)
+    saveGoalsSettings({ pattern: v })
+  }
+
   const series = useMemo(
     () => buildDailySeries(days, trainingDates, bodyRows, inbodyRows, trainingKcalMap),
     [days, trainingDates, bodyRows, inbodyRows, trainingKcalMap]
@@ -155,9 +164,10 @@ export default function Steps() {
       trainingToday: trainingDates.has(today),
       trainingKcal: trainingKcalMap[today] ?? null,
     }
-    const info = linkedTarget(ctx, phase)
-    return info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, bmr: ctx.bmr } : null
-  }, [days, bodyRows, series, trainingDates, trainingKcalMap, phase, today])
+    const usePattern = pattern && phase === 'cut'
+    const info = usePattern ? patternTarget(ctx, today) : linkedTarget(ctx, phase)
+    return info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, bmr: ctx.bmr, isPattern: usePattern } : null
+  }, [days, bodyRows, series, trainingDates, trainingKcalMap, phase, pattern, today])
 
   const chartRows = useMemo(() => {
     if (period === 'all') return series
@@ -341,6 +351,23 @@ export default function Steps() {
             />
           </button>
         </div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="font-extrabold text-sm">曜日パターン（減量期）</span>
+          <button
+            onClick={() => togglePattern(!pattern)}
+            className="relative w-[52px] h-[32px] rounded-full transition-colors shrink-0"
+            style={{ background: pattern ? GREEN : '#e5e5ea' }}
+            aria-label="曜日パターンの切り替え"
+          >
+            <span
+              className="absolute top-[2px] w-[28px] h-[28px] rounded-full bg-white shadow"
+              style={{ left: pattern ? '22px' : '2px', transition: 'left 0.2s' }}
+            />
+          </button>
+        </div>
+        <p className="text-xs text-slate-400 mb-3">
+          土・日・月は推定消費 −100 kcal、火〜金は −400 kcal。トレーニング日とその翌日にエネルギーを寄せます（週平均の赤字は約 −271 kcal/日）。
+        </p>
         {targetInfo ? (
           <div>
             <div className="space-y-1.5 text-sm">
@@ -361,7 +388,11 @@ export default function Steps() {
                 <span className="font-bold">{fmt(targetInfo.tdee)} kcal</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">{PHASE_LABEL[phase]}の調整</span>
+                <span className="text-slate-500">
+                  {targetInfo.isPattern
+                    ? `曜日パターンの調整（${targetInfo.delta === PATTERN_HIGH ? '高めの日' : '低めの日'}）`
+                    : `${PHASE_LABEL[phase]}の調整`}
+                </span>
                 <span className="font-bold">{targetInfo.delta > 0 ? `+${targetInfo.delta}` : targetInfo.delta} kcal</span>
               </div>
             </div>
@@ -373,9 +404,13 @@ export default function Steps() {
               <span className="text-slate-400 font-bold text-sm">kcal</span>
             </div>
             <p className="text-xs text-slate-400 mt-2">
-              {linked
-                ? '連動ON：栄養画面の目標カロリーに、この計算が毎日反映されます。'
-                : '連動OFF：栄養画面は固定の目標カロリーを使っています。ONにすると毎日の目標がここでの計算に切り替わります。'}
+              {targetInfo.isPattern
+                ? '曜日パターンON：栄養画面の目標カロリーに、この計算が毎日反映されます（調整量は曜日で変わります）。'
+                : pattern && phase !== 'cut'
+                  ? '曜日パターンは減量期でのみ有効です。今はフェーズ調整で計算しています。'
+                  : linked
+                    ? '連動ON：栄養画面の目標カロリーに、この計算が毎日反映されます。'
+                    : '連動OFF：栄養画面は固定の目標カロリーを使っています。ONにすると毎日の目標がここでの計算に切り替わります。'}
             </p>
           </div>
         ) : (
@@ -529,7 +564,7 @@ export default function Steps() {
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <div className="font-extrabold mb-1 text-sm">計算の前提</div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分はセット・レップ方式で、種目の大きさによる1セット単価（大24・中16・小13 kcal）にレップ補正（12回基準で0.7〜1.4倍）を掛けて合計します。休憩時間は計算に入れません。目標計算の歩数平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。
+          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分はセット・レップ方式で、種目の大きさによる1セット単価（大24・中16・小13 kcal）にレップ補正（12回基準で0.7〜1.4倍）を掛けて合計します。休憩時間は計算に入れません。目標計算の歩数平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。曜日パターン（減量期）は、推定消費に対して土・日・月は −100 kcal、火〜金は −400 kcal として目標を作ります。
         </p>
       </div>
     </Layout>

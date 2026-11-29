@@ -4,7 +4,7 @@ import Link from 'next/link'
 import Layout from '../components/Layout'
 import AmountSheet, { itemSource } from '../components/AmountSheet'
 import { api, todayStr } from '../lib/client'
-import { fetchActivityContext, linkedTarget } from '../lib/activity'
+import { fetchActivityContext, linkedTarget, patternTarget, PATTERN_HIGH } from '../lib/activity'
 
 // 栄養画面（カロミル式）
 // - 日次サマリー: カロリー＋PFCバーのみ（糖質・食物繊維・塩分は表示しない）
@@ -95,7 +95,9 @@ export default function Nutrition() {
   const [message, setMessage] = useState('')
   // 歩数連動: ON のとき目標カロリーを歩数・トレーニングから日ごとに自動計算する
   const [linked, setLinked] = useState(false)
-  const [activity, setActivity] = useState(null) // { ...linkedTarget, avgSteps, trainingToday }
+  // 曜日パターン（減量期）: ON のとき調整量を曜日で変える（土日月 -100 / 火〜金 -400）
+  const [pattern, setPattern] = useState(false)
+  const [activity, setActivity] = useState(null) // { ...linkedTarget, avgSteps, trainingToday, isPattern }
 
   // 量指定シート: {mode:'new'|'edit', itemId?, meal, source}
   const [amount, setAmount] = useState(null)
@@ -110,6 +112,7 @@ export default function Nutrition() {
         setPhaseGoals({ ...defaultPhaseGoals(), ...saved.byPhase })
         if (saved.phase && PHASE_LABEL[saved.phase]) setPhase(saved.phase)
         setLinked(!!saved.linked)
+        setPattern(!!saved.pattern)
         return
       }
       // 旧形式（グラム直接指定）からの移行：維持期の値として引き継ぐ
@@ -123,9 +126,12 @@ export default function Nutrition() {
     } catch {}
   }, [])
 
-  // 歩数連動の材料が揃えば、その日の目標を自動計算する
+  // 自動計算が有効か（歩数連動ON、または減量期で曜日パターンON）
+  const autoTarget = linked || (pattern && phase === 'cut')
+
+  // 歩数連動（または曜日パターン）の材料が揃えば、その日の目標を自動計算する
   useEffect(() => {
-    if (!linked) {
+    if (!autoTarget) {
       setActivity(null)
       return
     }
@@ -133,8 +139,9 @@ export default function Nutrition() {
     fetchActivityContext(date)
       .then((ctx) => {
         if (cancelled) return
-        const info = linkedTarget(ctx, phase)
-        setActivity(info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday } : null)
+        const usePattern = pattern && phase === 'cut'
+        const info = usePattern ? patternTarget(ctx, date) : linkedTarget(ctx, phase)
+        setActivity(info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, isPattern: usePattern } : null)
       })
       .catch(() => {
         if (!cancelled) setActivity(null)
@@ -142,13 +149,13 @@ export default function Nutrition() {
     return () => {
       cancelled = true
     }
-  }, [linked, date, phase])
+  }, [autoTarget, pattern, date, phase])
 
   const goals = useMemo(() => {
     const g = phaseGoals[phase]
-    const calories = linked && activity ? activity.target : g.calories
+    const calories = autoTarget && activity ? activity.target : g.calories
     return pctToGrams({ ...g, calories })
-  }, [phaseGoals, phase, linked, activity])
+  }, [phaseGoals, phase, autoTarget, activity])
 
   function persistGoals(ph, byPhase) {
     try {
@@ -292,9 +299,9 @@ export default function Nutrition() {
             <span className="text-xs font-extrabold rounded-full px-2.5 py-1" style={{ background: '#fff4e0', color: ORANGE }}>
               {PHASE_LABEL[phase]}
             </span>
-            {linked && (
+            {autoTarget && (
               <Link href="/steps" className="text-xs font-extrabold rounded-full px-2.5 py-1" style={{ background: '#e5f8ec', color: '#248a3d' }}>
-                歩数連動
+                {activity?.isPattern ? '曜日パターン' : '歩数連動'}
               </Link>
             )}
             <button onClick={() => setEditingGoals((v) => !v)} className="text-xs font-bold text-slate-400 border border-black/10 rounded-full px-3 py-1.5">
@@ -302,9 +309,9 @@ export default function Nutrition() {
             </button>
           </div>
         </div>
-        {linked && activity && (
+        {autoTarget && activity && (
           <Link href="/steps" className="block text-xs text-slate-400 font-semibold mt-2">
-            推定消費 {activity.tdee} kcal（歩数平均 {activity.avgSteps != null ? activity.avgSteps.toLocaleString('ja-JP') : '—'} 歩{activity.trainingToday ? '・トレーニング日' : ''}）から自動計算 ›
+            推定消費 {activity.tdee} kcal（歩数平均 {activity.avgSteps != null ? activity.avgSteps.toLocaleString('ja-JP') : '—'} 歩{activity.trainingToday ? '・トレーニング日' : ''}）{activity.isPattern ? `・曜日パターン ${activity.delta}（${activity.delta === PATTERN_HIGH ? '高めの日' : '低めの日'}）` : ''}から自動計算 ›
           </Link>
         )}
         <div className="h-2.5 bg-black/5 rounded-full mt-3 mb-4 overflow-hidden">
@@ -335,18 +342,21 @@ export default function Nutrition() {
                 </button>
               ))}
             </div>
-            {linked ? (
+            {autoTarget ? (
               <div className="mb-2 bg-white border border-black/10 rounded-xl px-3 py-2">
-                <span className="text-xs text-slate-400 font-bold">摂取カロリー（歩数連動で自動計算）</span>
+                <span className="text-xs text-slate-400 font-bold">摂取カロリー（{activity?.isPattern ? '曜日パターン' : '歩数連動'}で自動計算）</span>
                 {activity ? (
                   <div className="font-bold">
                     {activity.target} kcal
                     <span className="text-xs text-slate-400 font-semibold">
-                      {' '}（推定消費 {activity.tdee} kcal {activity.delta >= 0 ? '+' : '−'} {Math.abs(activity.delta)}）
+                      {' '}（推定消費 {activity.tdee} kcal {activity.delta >= 0 ? '+' : '−'} {Math.abs(activity.delta)}{activity.isPattern ? `・${activity.delta === PATTERN_HIGH ? '高めの日' : '低めの日'}` : ''}）
                     </span>
                   </div>
                 ) : (
                   <div className="text-sm font-bold text-slate-500">歩数データ不足のため固定目標を使用中</div>
+                )}
+                {activity?.isPattern && (
+                  <div className="text-xs text-slate-400 font-semibold">曜日パターン：土日月は維持 −100 kcal、火〜金は維持 −400 kcal</div>
                 )}
                 <Link href="/steps" className="text-xs font-bold" style={{ color: '#248a3d' }}>
                   歩数・活動量を開く ›
