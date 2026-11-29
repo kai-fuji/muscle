@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -18,28 +18,43 @@ import { api, todayStr } from '../lib/client'
 import {
   loadGoalsSettings,
   saveGoalsSettings,
-  fetchActivityContext,
   linkedTarget,
   kcalPerStep,
   shiftDateStr,
+  buildDailySeries,
+  avgBodyInWindow,
+  asOfRow,
   PHASE_LABEL,
 } from '../lib/activity'
 
 // 歩数・活動量ページ（メニュー配下）
-// - Apple Health から同期した日次歩数の推移
-// - 歩数連動の目標カロリー（推定消費の内訳）と連動 ON/OFF
-// - 栄養画面の目標は、この連動が ON のとき日ごとに自動計算される
+// - Apple Health から同期した日次歩数の推移（横スクロールで過去に遡れる）
+// - 推定消費カロリーの推移
+// - 収支チェック: 推定消費と摂取の差分（理論上の減少）vs 実測の体重・体脂肪量の減少
+// - 歩数連動の目標カロリー（内訳）と連動 ON/OFF（栄養画面の目標に反映）
 
-// 汎用 Chart コンポーネント（棒＋線の複合）はコントローラの明示登録が必要
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, BarController, LineController, Tooltip, Legend)
 
 const GREEN = '#34c759'
 const GREEN_DARK = '#248a3d'
+const GREEN_LIGHT = '#a9dfb8'
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 const cardCls = 'bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4'
+const PERIODS = [
+  ['30', '直近30日'],
+  ['90', '直近90日'],
+  ['all', '全期間'],
+]
+const BALANCE_WEEKS = [2, 4, 8]
 
 function fmt(n) {
   return n == null ? '—' : Math.round(n).toLocaleString('ja-JP')
+}
+
+function fmtKg(n) {
+  if (n == null) return '—'
+  const v = Math.round(n * 10) / 10
+  return `${v > 0 ? '+' : ''}${v} kg`
 }
 
 function dowLabel(dateStr) {
@@ -59,14 +74,36 @@ function movingAverage(values, window = 7) {
   })
 }
 
+// 目標計算用の歩数平均（栄養画面と同じルール: 前日までの7日、足りなければ14日）
+function avgStepsBefore(byDate, dateStr) {
+  const collect = (n) => {
+    const out = []
+    for (let i = 1; i <= n; i++) {
+      const s = byDate.get(shiftDateStr(dateStr, -i))
+      if (s != null) out.push(s)
+    }
+    return out
+  }
+  const last7 = collect(7)
+  if (last7.length >= 3) return Math.round(last7.reduce((a, b) => a + b, 0) / last7.length)
+  const last14 = collect(14)
+  if (last14.length >= 3) return Math.round(last14.reduce((a, b) => a + b, 0) / last14.length)
+  return null
+}
+
 export default function Steps() {
   const today = todayStr()
   const [days, setDays] = useState([])
   const [trainingDates, setTrainingDates] = useState(new Set())
-  const [ctx, setCtx] = useState(null)
+  const [bodyRows, setBodyRows] = useState([])
+  const [inbodyRows, setInbodyRows] = useState([])
+  const [intakeRows, setIntakeRows] = useState([])
   const [linked, setLinked] = useState(false)
   const [phase, setPhase] = useState('cut')
   const [loaded, setLoaded] = useState(false)
+  const [period, setPeriod] = useState('30')
+  const [weeks, setWeeks] = useState(4)
+  const stepsScrollRef = useRef(null)
 
   useEffect(() => {
     const s = loadGoalsSettings()
@@ -74,14 +111,20 @@ export default function Steps() {
     if (s.phase && PHASE_LABEL[s.phase]) setPhase(s.phase)
     ;(async () => {
       try {
-        const from = shiftDateStr(today, -61)
-        const res = await api(`/api/steps?from=${from}&to=${today}`)
-        if (res.ok) {
-          const data = await res.json()
+        const [stepsRes, bodyRes, inbodyRes, intakeRes] = await Promise.all([
+          api(`/api/steps?from=${shiftDateStr(today, -370)}&to=${today}`),
+          api('/api/body-data'),
+          api('/api/inbody'),
+          api(`/api/nutrition?from=${shiftDateStr(today, -70)}&to=${today}`),
+        ])
+        if (stepsRes.ok) {
+          const data = await stepsRes.json()
           setDays(data.days || [])
           setTrainingDates(new Set(data.training_dates || []))
         }
-        setCtx(await fetchActivityContext(today))
+        if (bodyRes.ok) setBodyRows(await bodyRes.json())
+        if (inbodyRes.ok) setInbodyRows(await inbodyRes.json())
+        if (intakeRes.ok) setIntakeRows(await intakeRes.json())
       } catch {}
       setLoaded(true)
     })()
@@ -92,10 +135,39 @@ export default function Steps() {
     saveGoalsSettings({ linked: v })
   }
 
-  const targetInfo = useMemo(() => (ctx ? linkedTarget(ctx, phase) : null), [ctx, phase])
+  const series = useMemo(
+    () => buildDailySeries(days, trainingDates, bodyRows, inbodyRows),
+    [days, trainingDates, bodyRows, inbodyRows]
+  )
 
-  const chartRows = useMemo(() => days.slice(-30), [days])
-  const chartData = useMemo(() => {
+  // 今日の目標（栄養画面と同じ計算）
+  const targetInfo = useMemo(() => {
+    const byDate = new Map(days.map((d) => [d.date, d.steps]))
+    const bw = asOfRow(bodyRows, today, 'weight')
+    const weightKg = bw ? Number(bw.weight) : null
+    const todayRow = series.find((r) => r.date === today)
+    const ctx = {
+      bmr: todayRow ? todayRow.bmr : null,
+      weightKg,
+      avgSteps: avgStepsBefore(byDate, today),
+      trainingToday: trainingDates.has(today),
+    }
+    const info = linkedTarget(ctx, phase)
+    return info ? { ...info, avgSteps: ctx.avgSteps, trainingToday: ctx.trainingToday, bmr: ctx.bmr } : null
+  }, [days, bodyRows, series, trainingDates, phase, today])
+
+  const chartRows = useMemo(() => {
+    if (period === 'all') return series
+    return series.slice(-Number(period))
+  }, [series, period])
+
+  // 歩数グラフは横スクロールで過去に遡れるよう、1日ぶんの幅を固定する
+  useEffect(() => {
+    const el = stepsScrollRef.current
+    if (el) el.scrollLeft = el.scrollWidth
+  }, [period, chartRows.length])
+
+  const stepsChartData = useMemo(() => {
     const values = chartRows.map((d) => d.steps)
     return {
       labels: chartRows.map((d) => d.date.slice(5).replace('-', '/')),
@@ -124,7 +196,7 @@ export default function Steps() {
     }
   }, [chartRows])
 
-  const chartOptions = useMemo(
+  const stepsChartOptions = useMemo(
     () => ({
       responsive: true,
       maintainAspectRatio: false,
@@ -138,7 +210,7 @@ export default function Steps() {
         },
       },
       scales: {
-        x: { ticks: { maxTicksLimit: 8, font: { size: 10 } }, grid: { display: false } },
+        x: { ticks: { maxTicksLimit: 31, font: { size: 10 } }, grid: { display: false } },
         y: {
           title: { display: true, text: '歩数（歩）', font: { size: 11 } },
           ticks: { font: { size: 10 }, callback: (v) => v.toLocaleString('ja-JP') },
@@ -150,8 +222,100 @@ export default function Steps() {
     []
   )
 
+  const tdeeChartData = useMemo(() => {
+    const values = chartRows.map((d) => d.tdee)
+    return {
+      labels: chartRows.map((d) => d.date.slice(5).replace('-', '/')),
+      datasets: [
+        {
+          label: '推定消費',
+          data: values,
+          borderColor: GREEN_LIGHT,
+          backgroundColor: GREEN_LIGHT,
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.2,
+          spanGaps: true,
+        },
+        {
+          label: '移動平均（7日）',
+          data: movingAverage(values),
+          borderColor: GREEN_DARK,
+          backgroundColor: GREEN_DARK,
+          borderWidth: 3,
+          pointRadius: 0,
+          tension: 0.3,
+          spanGaps: true,
+        },
+      ],
+    }
+  }, [chartRows])
+
+  const tdeeChartOptions = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+        tooltip: {
+          callbacks: {
+            label: (c) => `${c.dataset.label}: ${c.parsed.y != null ? Math.round(c.parsed.y).toLocaleString('ja-JP') : '—'} kcal`,
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { maxTicksLimit: 6, font: { size: 10 } }, grid: { display: false } },
+        y: {
+          title: { display: true, text: '推定消費（kcal/日）', font: { size: 11 } },
+          ticks: { font: { size: 10 } },
+          grid: { color: 'rgba(0,0,0,0.05)' },
+        },
+      },
+    }),
+    []
+  )
+
+  // ---- 収支チェック ----
+  const balance = useMemo(() => {
+    const end = shiftDateStr(today, -1) // 昨日まで（今日は未確定）
+    const spanDays = weeks * 7
+    const start = shiftDateStr(end, -(spanDays - 1))
+    const intakeMap = new Map(intakeRows.map((r) => [r.date, Number(r.calories) || 0]))
+    const used = series.filter((r) => r.date >= start && r.date <= end && intakeMap.has(r.date) && r.tdee != null)
+    if (used.length === 0) return { start, end, spanDays, usedDays: 0 }
+    const avgIntake = used.reduce((s, r) => s + intakeMap.get(r.date), 0) / used.length
+    const avgTdee = used.reduce((s, r) => s + r.tdee, 0) / used.length
+    const cumDiff = used.reduce((s, r) => s + (r.tdee - intakeMap.get(r.date)), 0)
+    const theoryLoss = (cumDiff / used.length) * spanDays / 7700 // 記録日の平均から期間全体へ換算
+    const firstWin = avgBodyInWindow(bodyRows, start, shiftDateStr(start, 6))
+    const lastWin = avgBodyInWindow(bodyRows, shiftDateStr(end, -6), end)
+    let dWeight = null
+    let dFat = null
+    if (firstWin && lastWin) {
+      dWeight = lastWin.weight - firstWin.weight
+      if (firstWin.fatMass != null && lastWin.fatMass != null) dFat = lastWin.fatMass - firstWin.fatMass
+    }
+    const fatLoss = dFat != null ? -dFat : null
+    const impliedTdee = fatLoss != null ? avgIntake + (fatLoss * 7700) / spanDays : null
+    let verdict = null
+    if (fatLoss != null) {
+      const diff = theoryLoss - fatLoss
+      if (Math.abs(diff) <= 0.3) verdict = '理論と実測がよく一致しています。推定消費の精度は良好です。'
+      else if (diff > 0.3) verdict = '理論ほど体脂肪が減っていません。推定消費が高めに出ているか、記録漏れ・水分の影響の可能性があります。'
+      else verdict = '理論以上に体脂肪が減っています。推定消費は控えめに出ています。'
+    }
+    return {
+      start, end, spanDays, usedDays: used.length, avgIntake, avgTdee, theoryLoss,
+      dWeight, dFat, fatLoss, impliedTdee, verdict,
+    }
+  }, [series, intakeRows, bodyRows, weeks, today])
+
   const recent = useMemo(() => [...days].slice(-14).reverse(), [days])
-  const perStep = ctx && ctx.weightKg ? kcalPerStep(ctx.weightKg) : null
+  const perStep = useMemo(() => {
+    const bw = asOfRow(bodyRows, today, 'weight')
+    return bw ? kcalPerStep(Number(bw.weight)) : null
+  }, [bodyRows, today])
 
   return (
     <Layout>
@@ -178,15 +342,15 @@ export default function Steps() {
           <div>
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
-                <span className="text-slate-500">生活基礎（基礎代謝 {fmt(ctx.bmr)} × 1.2）</span>
+                <span className="text-slate-500">生活基礎（基礎代謝 {fmt(targetInfo.bmr)} × 1.2）</span>
                 <span className="font-bold">{fmt(targetInfo.base)} kcal</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">歩数分（直近7日平均 {fmt(ctx.avgSteps)} 歩）</span>
+                <span className="text-slate-500">歩数分（直近7日平均 {fmt(targetInfo.avgSteps)} 歩）</span>
                 <span className="font-bold">{fmt(targetInfo.stepsKcal)} kcal</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">トレーニング分{ctx.trainingToday ? '（今日はトレーニング日）' : ''}</span>
+                <span className="text-slate-500">トレーニング分{targetInfo.trainingToday ? '（今日はトレーニング日）' : ''}</span>
                 <span className="font-bold">{fmt(targetInfo.trainingKcal)} kcal</span>
               </div>
               <div className="flex justify-between border-t border-black/5 pt-1.5">
@@ -218,15 +382,118 @@ export default function Steps() {
         )}
       </div>
 
-      {/* 歩数グラフ */}
+      {/* 期間切替 */}
+      <div className="flex bg-white rounded-full p-1 shadow-sm border border-black/5 mb-4">
+        {PERIODS.map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setPeriod(key)}
+            className={`flex-1 rounded-full py-1.5 text-sm font-bold ${period === key ? 'shadow-sm' : 'text-slate-500'}`}
+            style={period === key ? { background: '#e5f8ec', color: GREEN_DARK } : {}}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* 歩数グラフ（横スクロール） */}
       <div className={cardCls}>
-        <div className="font-extrabold mb-2">歩数の推移（直近30日）</div>
+        <div className="font-extrabold mb-2">歩数の推移</div>
         {chartRows.length > 0 ? (
-          <div className="h-52">
-            <Chart type="bar" data={chartData} options={chartOptions} />
+          <div ref={stepsScrollRef} className="overflow-x-auto">
+            <div style={{ width: Math.max(chartRows.length * 14, 320), minWidth: '100%', height: 208 }}>
+              <Chart type="bar" data={stepsChartData} options={stepsChartOptions} />
+            </div>
           </div>
         ) : (
           <p className="text-sm text-slate-400">{loaded ? 'まだ歩数データがありません。毎朝、ヘルスケアから自動で同期されます。' : '読み込み中…'}</p>
+        )}
+        <p className="text-xs text-slate-400 mt-1">グラフは左右にスクロールして過去に遡れます。</p>
+      </div>
+
+      {/* 推定消費グラフ */}
+      <div className={cardCls}>
+        <div className="font-extrabold mb-2">推定消費カロリーの推移</div>
+        {chartRows.some((d) => d.tdee != null) ? (
+          <div className="h-52">
+            <Chart type="line" data={tdeeChartData} options={tdeeChartOptions} />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-400">{loaded ? '推定消費を計算できるデータがまだありません。' : '読み込み中…'}</p>
+        )}
+        <p className="text-xs text-slate-400 mt-1">各日の実歩数から計算した推定消費です（目標計算用の7日平均ベースとは別計算）。</p>
+      </div>
+
+      {/* 収支チェック */}
+      <div className={cardCls}>
+        <div className="flex items-center justify-between mb-2">
+          <span className="font-extrabold">収支チェック</span>
+          <div className="flex bg-black/5 rounded-full p-0.5">
+            {BALANCE_WEEKS.map((w) => (
+              <button
+                key={w}
+                onClick={() => setWeeks(w)}
+                className={`rounded-full px-3 py-1 text-xs font-bold ${weeks === w ? 'bg-white shadow-sm' : 'text-slate-500'}`}
+                style={weeks === w ? { color: GREEN_DARK } : {}}
+              >
+                {w}週間
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="text-xs text-slate-400 mb-2">
+          {balance.start.slice(5).replace('-', '/')} 〜 {balance.end.slice(5).replace('-', '/')}（昨日まで）・ 記録のある {balance.usedDays}/{balance.spanDays} 日で計算
+        </p>
+        {balance.usedDays > 0 ? (
+          <div>
+            <div className="space-y-1.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-500">平均摂取カロリー</span>
+                <span className="font-bold">{fmt(balance.avgIntake)} kcal/日</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">平均推定消費</span>
+                <span className="font-bold">{fmt(balance.avgTdee)} kcal/日</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">差分（消費 − 摂取）</span>
+                <span className="font-bold" style={{ color: GREEN_DARK }}>{fmt(balance.avgTdee - balance.avgIntake)} kcal/日</span>
+              </div>
+              <div className="flex justify-between border-t border-black/5 pt-1.5">
+                <span className="text-slate-500">理論上の脂肪減少（差分 ÷ 7,700）</span>
+                <span className="font-bold">{balance.theoryLoss != null ? `${Math.round(balance.theoryLoss * 10) / 10} kg` : '—'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">実測の体重変化（7日平均どうし）</span>
+                <span className="font-bold" style={{ color: balance.dWeight != null && balance.dWeight < 0 ? GREEN_DARK : undefined }}>{fmtKg(balance.dWeight)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">実測の体脂肪量変化</span>
+                <span className="font-bold" style={{ color: balance.dFat != null && balance.dFat < 0 ? GREEN_DARK : undefined }}>{fmtKg(balance.dFat)}</span>
+              </div>
+              {balance.impliedTdee != null && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">実績から逆算した消費</span>
+                  <span className="font-bold">
+                    {fmt(balance.impliedTdee)} kcal/日
+                    <span className="text-xs text-slate-400 font-semibold">
+                      {' '}（推定と {balance.impliedTdee - balance.avgTdee >= 0 ? '+' : ''}{Math.round(balance.impliedTdee - balance.avgTdee)} kcal の差）
+                    </span>
+                  </span>
+                </div>
+              )}
+            </div>
+            {balance.verdict && (
+              <p className="text-sm font-bold mt-3 rounded-xl px-3 py-2" style={{ background: '#e5f8ec', color: GREEN_DARK }}>
+                {balance.verdict}
+              </p>
+            )}
+            <p className="text-xs text-slate-400 mt-2">
+              体脂肪量は家庭用体組成計の値のため、絶対値ではなく「変化量」で比べています。体重は水分・グリコーゲンでも動くので、体脂肪量の変化を主に見てください。記録のない日は計算から除いています。
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-400">{loaded ? 'この期間は、歩数と食事の両方が揃った日がまだありません。' : '読み込み中…'}</p>
         )}
       </div>
 
@@ -259,7 +526,7 @@ export default function Steps() {
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
         <div className="font-extrabold mb-1 text-sm">計算の前提</div>
         <p className="text-xs text-slate-500 leading-relaxed">
-          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分は1回 +200 kcal の固定推定です。歩数の平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。
+          歩数分は「歩幅70cm・歩行コスト0.53 kcal/kg/km」で体重から換算した正味の消費です。基礎代謝は最新のInBody測定値を使います（無い場合は除脂肪体重から推定）。トレーニング分は1回 +200 kcal の固定推定です。目標計算の歩数平均は「前日までの直近7日」で計算するため、当日の歩き始めで目標が暴れることはありません。スマホを持っていない時間（家トレ中など）の活動は歩数に含まれません。
         </p>
       </div>
     </Layout>

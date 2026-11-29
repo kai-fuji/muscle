@@ -9,9 +9,18 @@ export default async function handler(req, res) {
 
   if (req.method === 'GET') {
     try {
+      // ?from=&to= があれば期間内の日次合計（歩数ページの収支チェック用）。
       // ?date= があれば当日分だけ（栄養画面の当日読み込み用）。
       // なければ全履歴（AI解析・分析画面が使う）。
-      const date = req.query.date
+      const { date, from, to } = req.query
+      if (from && to) {
+        const result = await db.execute({
+          sql: `SELECT date, SUM(calories) AS calories, SUM(protein) AS protein, SUM(fat) AS fat, SUM(carbs) AS carbs
+                FROM nutrition WHERE date >= ? AND date <= ? GROUP BY date ORDER BY date ASC`,
+          args: [from, to],
+        })
+        return res.status(200).json(result.rows || [])
+      }
       const result = date
         ? await db.execute({
             sql: 'SELECT * FROM nutrition WHERE date = ? ORDER BY date DESC, time DESC',
