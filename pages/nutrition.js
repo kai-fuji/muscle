@@ -95,7 +95,7 @@ export default function Nutrition() {
   const [message, setMessage] = useState('')
   // 歩数連動: ON のとき目標カロリーを歩数・トレーニングから日ごとに自動計算する
   const [linked, setLinked] = useState(false)
-  // 曜日パターン（減量期）: ON のとき調整量を曜日で変える（土日月 -300 / 火〜金 -600）
+  // 曜日パターン（減量期）: ON のとき調整量を曜日で変える（土日月 -200 / 火〜金 -500）
   const [pattern, setPattern] = useState(false)
   const [activity, setActivity] = useState(null) // { ...linkedTarget, avgSteps, trainingToday, isPattern }
 
@@ -356,7 +356,7 @@ export default function Nutrition() {
                   <div className="text-sm font-bold text-slate-500">歩数データ不足のため固定目標を使用中</div>
                 )}
                 {activity?.isPattern && (
-                  <div className="text-xs text-slate-400 font-semibold">曜日パターン：土日月は維持 −300 kcal、火〜金は維持 −600 kcal</div>
+                  <div className="text-xs text-slate-400 font-semibold">曜日パターン：土日月は維持 −200 kcal、火〜金は維持 −500 kcal</div>
                 )}
                 <Link href="/steps" className="text-xs font-bold" style={{ color: '#248a3d' }}>
                   歩数・活動量を開く ›
