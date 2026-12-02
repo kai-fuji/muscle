@@ -145,6 +145,7 @@ export default function BodyData() {
   const [fat, setFat] = useState('')
   const [waist, setWaist] = useState('')
   const [message, setMessage] = useState('')
+  const [editing, setEditing] = useState(null)
   const [showAll, setShowAll] = useState(false)
   const [period, setPeriod] = useState('3m')
 
@@ -194,6 +195,7 @@ export default function BodyData() {
       setWeight('')
       setFat('')
       setWaist('')
+      setEditing(null)
       load()
     }
   }
@@ -208,6 +210,34 @@ export default function BodyData() {
     if (!confirm(`${d} の記録を削除しますか？`)) return
     const res = await api(`/api/body-data?date=${d}`, { method: 'DELETE' })
     if (res.ok) load()
+  }
+
+  function startEditBody(r) {
+    setDate(r.date)
+    setWeight(r.weight != null ? String(r.weight) : '')
+    setFat(r.body_fat_percentage != null ? String(r.body_fat_percentage) : '')
+    setWaist('')
+    setEditing(r.date)
+    setMessage('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function startEditWaist(r) {
+    setDate(r.date)
+    setWaist(String(r.waist_cm))
+    setWeight('')
+    setFat('')
+    setEditing(r.date)
+    setMessage('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function cancelEdit() {
+    setEditing(null)
+    setWeight('')
+    setFat('')
+    setWaist('')
+    setDate(todayStr())
   }
 
   const chartRows = useMemo(() => {
@@ -282,6 +312,12 @@ export default function BodyData() {
             </label>
           </div>
           <p className="text-xs text-slate-400 mt-2">ウエストは朝・トイレの後、へその高さで測るのがおすすめです。</p>
+          {editing && (
+            <p className="mt-3 text-sm font-bold text-sleep-purple">
+              {editing} の記録を編集中（保存で上書きされます）
+              <button type="button" onClick={cancelEdit} className="ml-2 text-slate-400 font-bold">キャンセル</button>
+            </p>
+          )}
           <button type="submit" className="w-full mt-3 bg-gradient-to-r from-sleep-purple to-[#7d2ae8] text-white font-bold rounded-2xl py-2">保存する</button>
           {message && <p className="mt-2 text-slate-600">{message}</p>}
         </form>
@@ -349,6 +385,7 @@ export default function BodyData() {
                   <li key={r.date} className="py-1.5 flex items-center gap-2 text-sm">
                     <span className="text-slate-400 w-24">{r.date}</span>
                     <span className="font-bold flex-1">{r.waist_cm} cm</span>
+                    <button onClick={() => startEditWaist(r)} className="text-sleep-purple font-bold px-2">編集</button>
                     <button onClick={() => removeWaist(r.date)} className="text-sleep-coral font-bold px-2">削除</button>
                   </li>
                 ))}
@@ -366,6 +403,7 @@ export default function BodyData() {
               <span className="text-slate-400 w-24">{r.date}</span>
               <span className="font-bold flex-1">{r.weight} kg</span>
               <span className="text-slate-500">{r.body_fat_percentage != null ? `${r.body_fat_percentage}%` : '—'}</span>
+              <button onClick={() => startEditBody(r)} className="text-sleep-purple font-bold px-2">編集</button>
               <button onClick={() => remove(r.date)} className="text-sleep-coral font-bold px-2">削除</button>
             </li>
           ))}
