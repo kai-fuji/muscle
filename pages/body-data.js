@@ -139,9 +139,11 @@ function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
 
 export default function BodyData() {
   const [rows, setRows] = useState([])
+  const [waistRows, setWaistRows] = useState([])
   const [date, setDate] = useState(todayStr())
   const [weight, setWeight] = useState('')
   const [fat, setFat] = useState('')
+  const [waist, setWaist] = useState('')
   const [message, setMessage] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [period, setPeriod] = useState('3m')
@@ -149,6 +151,8 @@ export default function BodyData() {
   const load = useCallback(async () => {
     const res = await api('/api/body-data')
     if (res.ok) setRows(await res.json())
+    const wres = await api('/api/waist')
+    if (wres.ok) setWaistRows(await wres.json())
   }, [])
 
   useEffect(() => {
@@ -158,20 +162,46 @@ export default function BodyData() {
   async function submit(e) {
     e.preventDefault()
     setMessage('')
-    const res = await api('/api/body-data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date, weight, body_fat_percentage: fat }),
-    })
-    if (res.ok) {
+    let saved = false
+    if (weight !== '' || fat !== '') {
+      const res = await api('/api/body-data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, weight, body_fat_percentage: fat }),
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        setMessage(d.error || '保存に失敗しました')
+        return
+      }
+      saved = true
+    }
+    if (waist !== '') {
+      const res = await api('/api/waist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, waist_cm: waist }),
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        setMessage(d.error || 'ウエストの保存に失敗しました')
+        return
+      }
+      saved = true
+    }
+    if (saved) {
       setMessage('保存しました')
       setWeight('')
       setFat('')
+      setWaist('')
       load()
-    } else {
-      const d = await res.json().catch(() => ({}))
-      setMessage(d.error || '保存に失敗しました')
     }
+  }
+
+  async function removeWaist(d) {
+    if (!confirm(`${d} のウエスト記録を削除しますか？`)) return
+    const res = await api(`/api/waist?date=${d}`, { method: 'DELETE' })
+    if (res.ok) load()
   }
 
   async function remove(d) {
@@ -207,12 +237,23 @@ export default function BodyData() {
           return v == null ? null : { t: new Date(`${r.date}T00:00:00`).getTime(), v: Number(v) }
         })
         .filter(Boolean)
+    const waistEntries = waistRows.map((r) => ({
+      t: new Date(`${r.date}T00:00:00`).getTime(),
+      v: Number(r.waist_cm),
+    }))
     return {
       weight: weeklyPace(mk((r) => r.weight)),
       fat: weeklyPace(mk((r) => r.body_fat_percentage)),
       lbm: weeklyPace(mk((r) => leanMass(r))),
+      waist: weeklyPace(waistEntries),
     }
-  }, [rows])
+  }, [rows, waistRows])
+
+  const waistChartRows = useMemo(() => {
+    if (period === 'all' || chartRows.length === 0) return waistRows
+    const cutoff = chartRows[0].date
+    return waistRows.filter((r) => r.date >= cutoff)
+  }, [waistRows, chartRows, period])
 
   const visible = showAll ? rows : rows.slice(0, 30)
   const cardCls = 'bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4'
@@ -226,22 +267,27 @@ export default function BodyData() {
             <span className="text-xs text-slate-400 font-bold">日付</span>
             <input type="date" className="w-full border rounded-2xl px-3 py-2" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <label className="block min-w-0">
               <span className="text-xs text-slate-400 font-bold">体重 kg</span>
-              <input className="w-full border rounded-2xl px-3 py-2" placeholder="例: 60.0" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+              <input className="w-full border rounded-2xl px-2 py-2" placeholder="60.0" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
             </label>
             <label className="block min-w-0">
               <span className="text-xs text-slate-400 font-bold">体脂肪率 %</span>
-              <input className="w-full border rounded-2xl px-3 py-2" placeholder="例: 12.5" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
+              <input className="w-full border rounded-2xl px-2 py-2" placeholder="12.5" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
+            </label>
+            <label className="block min-w-0">
+              <span className="text-xs text-slate-400 font-bold">ウエスト cm</span>
+              <input className="w-full border rounded-2xl px-2 py-2" placeholder="67.2" inputMode="decimal" value={waist} onChange={(e) => setWaist(e.target.value)} />
             </label>
           </div>
+          <p className="text-xs text-slate-400 mt-2">ウエストは朝・トイレの後、へその高さで測るのがおすすめです。</p>
           <button type="submit" className="w-full mt-3 bg-gradient-to-r from-sleep-purple to-[#7d2ae8] text-white font-bold rounded-2xl py-2">保存する</button>
           {message && <p className="mt-2 text-slate-600">{message}</p>}
         </form>
       </div>
 
-      {(pace.weight || pace.fat || pace.lbm) && (
+      {(pace.weight || pace.fat || pace.lbm || pace.waist) && (
         <div className={cardCls}>
           <span className="ribbon text-sm mb-3">変化のペース（週あたり）</span>
           <div className="space-y-2.5">
@@ -249,6 +295,7 @@ export default function BodyData() {
               ['体重', pace.weight, 'kg', '#af52de'],
               ['体脂肪率', pace.fat, '%', '#ff2d55'],
               ['除脂肪体重', pace.lbm, 'kg', '#32ade6'],
+              ['ウエスト', pace.waist, 'cm', '#ff9500'],
             ].map(([label, p, unit, color]) =>
               p ? (
                 <div key={label} className="flex items-baseline justify-between">
@@ -293,6 +340,21 @@ export default function BodyData() {
           <div className="text-sm font-bold text-slate-500 mt-5 mb-1">除脂肪体重</div>
           <SeriesChart rows={chartRowsLbm} field="lbm" unit="kg" label="除脂肪体重" lightColor="#a8e2fa" mainColor="#32ade6" />
           <p className="text-xs text-slate-400 mt-2">除脂肪体重 = 体重 ×（1 − 体脂肪率）で計算しています。</p>
+          {waistRows.length > 0 && (
+            <>
+              <div className="text-sm font-bold text-slate-500 mt-5 mb-1">ウエスト</div>
+              <SeriesChart rows={waistChartRows} field="waist_cm" unit="cm" label="ウエスト" lightColor="#ffd08a" mainColor="#ff9500" />
+              <ul className="divide-y mt-2">
+                {[...waistRows].reverse().slice(0, 10).map((r) => (
+                  <li key={r.date} className="py-1.5 flex items-center gap-2 text-sm">
+                    <span className="text-slate-400 w-24">{r.date}</span>
+                    <span className="font-bold flex-1">{r.waist_cm} cm</span>
+                    <button onClick={() => removeWaist(r.date)} className="text-sleep-coral font-bold px-2">削除</button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
 
