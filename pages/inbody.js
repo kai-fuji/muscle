@@ -221,7 +221,7 @@ export default function Inbody() {
         <form onSubmit={submit} className="grid grid-cols-2 gap-2 text-sm">
           <label className="block col-span-2">
             <span className="text-xs text-slate-400 font-bold">日付</span>
-            <input type="date" className="w-full border rounded-2xl px-3 py-2" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" className="w-full min-w-0 bg-white border border-black/10 rounded-2xl px-3 py-2 text-left" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           {MAIN_FIELDS.map((f) => (
             <label key={f.key} className="block min-w-0">
