@@ -87,6 +87,10 @@ function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      // アニメーションを切って即時表示にし、touchmove を外して
+      // グラフの上からでもページをスクロールできるようにする（反応の鈍さ対策）
+      animation: false,
+      events: ['mousemove', 'mouseout', 'click', 'touchstart'],
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
