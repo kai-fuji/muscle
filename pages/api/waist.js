@@ -20,7 +20,9 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       const today = new Date().toISOString().slice(0, 10)
-      const to = DATE_RE.test(req.query.to || '') ? req.query.to : today
+      // サーバーはUTCで動くため、JSTの朝は「今日」がまだUTCの昨日になる。
+      // デフォルトの to は +1日先にして、当日分が範囲から落ちないようにする
+      const to = DATE_RE.test(req.query.to || '') ? req.query.to : shiftDate(today, 1)
       const from = DATE_RE.test(req.query.from || '') ? req.query.from : shiftDate(to, -365)
       const result = await db.execute({
         sql: 'SELECT date, waist_cm FROM waist_data WHERE date >= ? AND date <= ? ORDER BY date ASC',

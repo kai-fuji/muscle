@@ -156,7 +156,7 @@ export default function BodyData() {
   const load = useCallback(async () => {
     const res = await api('/api/body-data')
     if (res.ok) setRows(await res.json())
-    const wres = await api('/api/waist')
+    const wres = await api(`/api/waist?from=2000-01-01&to=${todayStr()}`)
     if (wres.ok) setWaistRows(await wres.json())
   }, [])
 
