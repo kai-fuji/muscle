@@ -348,6 +348,16 @@ export default function Training() {
     [historySorted]
   )
 
+  // 履歴の読み込みが終わったタイミングで、フォーム表示中の前回記録も追随させる
+  // （種目を選んだ瞬間に履歴がまだ来ていないと、前回が null のまま固定されてしまうため）
+  useEffect(() => {
+    setFormExercises((prev) =>
+      prev.map((fe) =>
+        fe.exercise ? { ...fe, previousHistory: previousHistoryFor(fe.exercise, editing?.datetime) } : fe
+      )
+    )
+  }, [previousHistoryFor, editing])
+
   // ---------- フォーム操作 ----------
   const updateExercise = (idx, field, value) => {
     setFormExercises((prev) => {
