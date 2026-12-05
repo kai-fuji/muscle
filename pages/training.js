@@ -163,6 +163,7 @@ function ProgressChart({ history }) {
 
 export default function Training() {
   const [sessions, setSessions] = useState([])
+  const [historySessions, setHistorySessions] = useState([]) // 前回履歴検索用（全期間）
   const [exercises, setExercises] = useState([])
   const [view, setView] = useState('calendar')
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -255,6 +256,51 @@ export default function Training() {
     loadData()
   }, [loadData])
 
+  // 前回履歴は月をまたいでも引けるよう、全期間分を別に保持する
+  // （カレンダー表示用の sessions は当月分だけなので、月初は前月分が見つからない）
+  const loadHistory = useCallback(async (forceRefresh = false) => {
+    try {
+      if (!forceRefresh) {
+        try {
+          const cachedData = await getAllCachedData('training')
+          if (cachedData && cachedData.length > 0) {
+            setHistorySessions(formatCached(cachedData))
+            return
+          }
+        } catch (e) {
+          console.log('[Training Cache] history load failed:', e)
+        }
+      }
+      const res = await api('/api/training')
+      if (res.ok) {
+        const json = await res.json()
+        setHistorySessions(json)
+        if (json.length > 0) {
+          try {
+            await cacheMonthData('training', 'allData', json)
+            const monthlyData = {}
+            json.forEach((item) => {
+              const mk = monthKeyOf(item.date)
+              if (!monthlyData[mk]) monthlyData[mk] = []
+              monthlyData[mk].push(item)
+            })
+            for (const [mk, monthData] of Object.entries(monthlyData)) {
+              await cacheMonthData('training', mk, monthData)
+            }
+          } catch (e) {
+            console.log('[Training Cache] history save failed:', e)
+          }
+        }
+      }
+    } catch (error) {
+      console.error('[Training] history fetch error:', error)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadHistory()
+  }, [loadHistory])
+
   useEffect(() => {
     ;(async () => {
       const ex = await api('/api/exercises')
@@ -271,8 +317,9 @@ export default function Training() {
       }
       await invalidateMonthCache('allData')
       await loadData(true)
+      await loadHistory(true)
     },
-    [loadData]
+    [loadData, loadHistory]
   )
 
   const sorted = useMemo(
@@ -285,12 +332,20 @@ export default function Training() {
     [sorted]
   )
 
+  const historySorted = useMemo(() => {
+    const map = new Map()
+    ;[...historySessions, ...sessions].forEach((s) => {
+      map.set(`${s.datetime}|${s.exercise}`, s)
+    })
+    return [...map.values()].sort((a, b) => (a.datetime < b.datetime ? 1 : -1))
+  }, [historySessions, sessions])
+
   const previousHistoryFor = useCallback(
     (exerciseName, excludeDatetime) => {
-      const list = sorted.filter((s) => s.exercise === exerciseName && s.datetime !== excludeDatetime)
+      const list = historySorted.filter((s) => s.exercise === exerciseName && s.datetime !== excludeDatetime)
       return list[0] || null
     },
-    [sorted]
+    [historySorted]
   )
 
   // ---------- フォーム操作 ----------
