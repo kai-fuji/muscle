@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import Link from 'next/link'
 import Layout from '../components/Layout'
 import AmountSheet, { itemSource } from '../components/AmountSheet'
 import { api, todayStr } from '../lib/client'
-import { fetchActivityContext, linkedTarget, patternTarget, PATTERN_HIGH, avgStepsKindLabel } from '../lib/activity'
+import { linkedTarget, patternTarget, PATTERN_HIGH, avgStepsKindLabel } from '../lib/activity'
 
 // 栄養画面（カロミル式）
 // - 日次サマリー: カロリー＋PFCバーのみ（糖質・食物繊維・塩分は表示しない）
@@ -26,6 +26,26 @@ const PHASES = [
 const PHASE_LABEL = { cut: '減量期', maintain: '維持期', bulk: '増量期' }
 const GOALS_KEY = 'mv3-nutrition-goals-v2'
 const OLD_GOALS_KEY = 'mv3-nutrition-goals'
+
+// 当日分をすぐ出すための表示キャッシュ（stale-while-revalidate）
+// 開いた瞬間に前回の内容を描画し、裏で最新を取り直して上書きする。
+const DAY_CACHE_KEY = 'mv3-nutrition-day-v1'
+function readDayCache() {
+  try {
+    return JSON.parse(localStorage.getItem(DAY_CACHE_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+function writeDayCache(date, data) {
+  try {
+    const cache = readDayCache()
+    cache[date] = data
+    const keys = Object.keys(cache).sort()
+    while (keys.length > 14) delete cache[keys.shift()]
+    localStorage.setItem(DAY_CACHE_KEY, JSON.stringify(cache))
+  } catch {}
+}
 
 function defaultPhaseGoals() {
   return {
@@ -97,7 +117,7 @@ export default function Nutrition() {
   const [linked, setLinked] = useState(false)
   // 曜日パターン（減量期）: ON のとき調整量を曜日で変える（土日月 -200 / 火〜金 -500）
   const [pattern, setPattern] = useState(false)
-  const [activity, setActivity] = useState(null) // { ...linkedTarget, avgSteps, trainingToday, isPattern }
+  const [activityCtx, setActivityCtx] = useState(null) // /api/nutrition-day の activity（目標計算の材料）
 
   // 量指定シート: {mode:'new'|'edit', itemId?, meal, source}
   const [amount, setAmount] = useState(null)
@@ -130,26 +150,14 @@ export default function Nutrition() {
   const autoTarget = linked || (pattern && phase === 'cut')
 
   // 歩数連動（または曜日パターン）の材料が揃えば、その日の目標を自動計算する
-  useEffect(() => {
-    if (!autoTarget) {
-      setActivity(null)
-      return
-    }
-    let cancelled = false
-    fetchActivityContext(date)
-      .then((ctx) => {
-        if (cancelled) return
-        const usePattern = pattern && phase === 'cut'
-        const info = usePattern ? patternTarget(ctx, date) : linkedTarget(ctx, phase)
-        setActivity(info ? { ...info, avgSteps: ctx.avgSteps, avgStepsKind: ctx.avgStepsKind, trainingToday: ctx.trainingToday, isPattern: usePattern } : null)
-      })
-      .catch(() => {
-        if (!cancelled) setActivity(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [autoTarget, pattern, date, phase])
+  const activity = useMemo(() => {
+    if (!autoTarget || !activityCtx) return null
+    const usePattern = pattern && phase === 'cut'
+    const info = usePattern ? patternTarget(activityCtx, date) : linkedTarget(activityCtx, phase)
+    return info
+      ? { ...info, avgSteps: activityCtx.avgSteps, avgStepsKind: activityCtx.avgStepsKind, trainingToday: activityCtx.trainingToday, isPattern: usePattern }
+      : null
+  }, [autoTarget, pattern, phase, date, activityCtx])
 
   const goals = useMemo(() => {
     const g = phaseGoals[phase]
@@ -170,23 +178,24 @@ export default function Nutrition() {
     persistGoals(key, phaseGoals)
   }
 
+  const loadSeq = useRef(0)
   const loadDay = useCallback(async (d) => {
-    const [itemsRes, totalsRes] = await Promise.all([api(`/api/nutrition-items?date=${d}`), api(`/api/nutrition?date=${d}`)])
-    if (itemsRes.ok) setItems(await itemsRes.json())
-    if (totalsRes.ok) {
-      const rows = await totalsRes.json()
-      const day = rows.filter((r) => r.date === d)
-      if (day.length) {
-        setDayTotal({
-          calories: day.reduce((s, r) => s + (r.calories || 0), 0),
-          protein: day.reduce((s, r) => s + (r.protein || 0), 0),
-          fat: day.reduce((s, r) => s + (r.fat || 0), 0),
-          carbs: day.reduce((s, r) => s + (r.carbs || 0), 0),
-        })
-      } else {
-        setDayTotal(null)
-      }
+    const seq = ++loadSeq.current
+    // キャッシュがあればまず即時表示し、裏で最新を取り直す
+    const cached = readDayCache()[d]
+    if (cached) {
+      setItems(cached.items || [])
+      setDayTotal(cached.dayTotal || null)
+      setActivityCtx(cached.activity || null)
     }
+    const res = await api(`/api/nutrition-day?date=${d}`)
+    if (!res.ok || seq !== loadSeq.current) return
+    const data = await res.json()
+    if (seq !== loadSeq.current) return
+    setItems(data.items || [])
+    setDayTotal(data.dayTotal || null)
+    setActivityCtx(data.activity || null)
+    writeDayCache(d, data)
   }, [])
 
   useEffect(() => {
