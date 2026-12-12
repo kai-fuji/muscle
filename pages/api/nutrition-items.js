@@ -1,6 +1,6 @@
 // pages/api/nutrition-items.js - 栄養アイテム（カロミル式の食事明細）
 // GET    ?date=YYYY-MM-DD  その日のアイテム一覧
-// GET    ?history=1        履歴（同一 name+brand の最新を直近30件）
+// GET    ?history=1&limit=N 履歴（同一 name+brand の最新を直近N件、既定30・最大300）
 // POST   1件追加 {date, meal, food_id, name, brand, jan_code, base_label, base_g, grams, percent, calories, protein, fat, carbs}
 // PUT    {id, grams, percent, calories, protein, fat, carbs, meal?} 量・栄養素の更新
 // DELETE ?id= / {id}       1件削除
@@ -56,9 +56,10 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     try {
       if (req.query.history) {
-        // 同一 name+brand の最新アイテムを新しい順に最大30件
-        const result = await db.execute(`
-          SELECT ni.id, ni.date, ni.meal, ni.food_id, ni.name, ni.brand, ni.jan_code,
+        // 同一 name+brand の最新アイテムを新しい順に最大 limit 件
+        const limit = Math.min(300, Math.max(1, parseInt(req.query.limit, 10) || 30))
+        const result = await db.execute({
+          sql: `SELECT ni.id, ni.date, ni.meal, ni.food_id, ni.name, ni.brand, ni.jan_code,
             ni.base_label, ni.base_g, ni.grams, ni.percent, ni.calories, ni.protein,
             ni.fat, ni.carbs, ni.created_at,
             CASE WHEN fi.food_id IS NOT NULL THEN 1 ELSE 0 END AS has_image
@@ -70,8 +71,9 @@ export default async function handler(req, res) {
             GROUP BY name, COALESCE(brand, '')
           ) latest ON ni.id = latest.max_id
           ORDER BY ni.date DESC, ni.id DESC
-          LIMIT 30
-        `)
+          LIMIT ?`,
+          args: [limit],
+        })
         return res.status(200).json(result.rows || [])
       }
       const date = req.query.date

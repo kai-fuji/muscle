@@ -86,8 +86,19 @@ export default function NutritionAdd() {
   }, [router.isReady, router.query.date, router.query.meal])
 
   const loadHistory = useCallback(async () => {
-    const res = await api('/api/nutrition-items?history=1')
-    if (res.ok) setHistoryItems(await res.json())
+    // 前回の履歴を即時表示し、裏で最新に差し替える（当日分と同じ方式）
+    try {
+      const cached = JSON.parse(localStorage.getItem('mv3-nutrition-history-v1') || 'null')
+      if (Array.isArray(cached) && cached.length) setHistoryItems(cached)
+    } catch {}
+    const res = await api('/api/nutrition-items?history=1&limit=150')
+    if (res.ok) {
+      const data = await res.json()
+      setHistoryItems(data)
+      try {
+        localStorage.setItem('mv3-nutrition-history-v1', JSON.stringify(data))
+      } catch {}
+    }
   }, [])
 
   useEffect(() => {
@@ -282,6 +293,7 @@ export default function NutritionAdd() {
                 <span className="block text-xs text-slate-400 truncate">{h.brand || ''}</span>
                 <span className="block font-bold truncate">{h.name}</span>
                 <span className="block text-xs text-slate-400">
+                  {h.date ? `前回 ${Number(h.date.slice(5, 7))}/${Number(h.date.slice(8, 10))} ・ ` : ''}
                   {h.grams != null ? `${round1(h.grams)}g` : ''}
                   {itemPercent(h) != null ? `（${itemPercent(h)}%）` : ''}
                 </span>
