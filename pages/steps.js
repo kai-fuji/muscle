@@ -16,7 +16,7 @@ import Layout from '../components/Layout'
 import BackToBrowse from '../components/BackToBrowse'
 import { api, todayStr } from '../lib/client'
 import {
-  loadGoalsSettings,
+  migratePhaseSettings,
   saveGoalsSettings,
   linkedTarget,
   patternTarget,
@@ -110,14 +110,14 @@ export default function Steps() {
   const [intakeRows, setIntakeRows] = useState([])
   const [linked, setLinked] = useState(false)
   const [pattern, setPattern] = useState(false)
-  const [phase, setPhase] = useState('cut')
+  const [phase, setPhase] = useState('bulk')
   const [loaded, setLoaded] = useState(false)
   const [period, setPeriod] = useState('30')
   const [weeks, setWeeks] = useState(4)
   const stepsScrollRef = useRef(null)
 
   useEffect(() => {
-    const s = loadGoalsSettings()
+    const s = migratePhaseSettings()
     setLinked(!!s.linked)
     setPattern(!!s.pattern)
     if (s.phase && PHASE_LABEL[s.phase]) setPhase(s.phase)

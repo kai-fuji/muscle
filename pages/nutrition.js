@@ -4,7 +4,18 @@ import Link from 'next/link'
 import Layout from '../components/Layout'
 import AmountSheet, { itemSource } from '../components/AmountSheet'
 import { api, todayStr } from '../lib/client'
-import { linkedTarget, patternTarget, PATTERN_HIGH, avgStepsKindLabel } from '../lib/activity'
+import {
+  linkedTarget,
+  patternTarget,
+  PATTERN_HIGH,
+  avgStepsKindLabel,
+  migratePhaseSettings,
+  effectiveGoalCalories,
+  goalScheduleEntry,
+  PHASE_HISTORY_DEFAULT,
+  LEAN_BULK_GOALS,
+  CUT_ARCHIVE_GOALS,
+} from '../lib/activity'
 
 // 栄養画面（カロミル式）
 // - 日次サマリー: カロリー＋PFCバーのみ（糖質・食物繊維・塩分は表示しない）
@@ -49,9 +60,11 @@ function writeDayCache(date, data) {
 
 function defaultPhaseGoals() {
   return {
-    cut: { calories: 1850, pPct: 28, fPct: 22, cPct: 50 },
+    // 減量期は 2026-12-24 終了済み。保存用の目標値（週平均約1,650kcal）
+    cut: { ...CUT_ARCHIVE_GOALS },
     maintain: { calories: 2350, pPct: 20, fPct: 20, cPct: 60 },
-    bulk: { calories: 2650, pPct: 20, fPct: 25, cPct: 55 },
+    // 増量期（リーンバルク、2026-12-25〜）。カロリーは日付で自動切替
+    bulk: { ...LEAN_BULK_GOALS, schedule: LEAN_BULK_GOALS.schedule.map((s) => ({ ...s })) },
   }
 }
 
@@ -109,8 +122,9 @@ export default function Nutrition() {
   const [date, setDate] = useState(todayStr())
   const [items, setItems] = useState([])
   const [dayTotal, setDayTotal] = useState(null) // nutrition テーブルの日次合計（アイテムが無い日用）
-  const [phase, setPhase] = useState('cut')
+  const [phase, setPhase] = useState('bulk')
   const [phaseGoals, setPhaseGoals] = useState(defaultPhaseGoals)
+  const [phaseHistory, setPhaseHistory] = useState(PHASE_HISTORY_DEFAULT)
   const [editingGoals, setEditingGoals] = useState(false)
   const [message, setMessage] = useState('')
   // 歩数連動: ON のとき目標カロリーを歩数・トレーニングから日ごとに自動計算する
@@ -127,12 +141,14 @@ export default function Nutrition() {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(GOALS_KEY) || 'null')
+      // 2026-12-25 リーンバルク移行（減量期設定を保存したまま増量期へ切替）を一度だけ適用
+      const saved = migratePhaseSettings()
       if (saved && saved.byPhase) {
         setPhaseGoals({ ...defaultPhaseGoals(), ...saved.byPhase })
         if (saved.phase && PHASE_LABEL[saved.phase]) setPhase(saved.phase)
         setLinked(!!saved.linked)
         setPattern(!!saved.pattern)
+        if (Array.isArray(saved.phaseHistory) && saved.phaseHistory.length) setPhaseHistory(saved.phaseHistory)
         return
       }
       // 旧形式（グラム直接指定）からの移行：維持期の値として引き継ぐ
@@ -161,9 +177,13 @@ export default function Nutrition() {
 
   const goals = useMemo(() => {
     const g = phaseGoals[phase]
-    const calories = autoTarget && activity ? activity.target : g.calories
+    // 増量期のカロリー目標は日付で自動切替（連休中2,050 → 2027-01-04から2,200）
+    const baseCalories = effectiveGoalCalories(g, date)
+    const calories = autoTarget && activity ? activity.target : baseCalories
     return pctToGrams({ ...g, calories })
-  }, [phaseGoals, phase, autoTarget, activity])
+  }, [phaseGoals, phase, autoTarget, activity, date])
+
+  const scheduleEntry = goalScheduleEntry(phaseGoals[phase], date)
 
   function persistGoals(ph, byPhase) {
     try {
@@ -262,6 +282,22 @@ export default function Nutrition() {
     setEditingGoals(false)
   }
 
+  // カロリー目標の編集。schedule があるフェーズ（増量期）は表示中の日付に
+  // 適用される期間の値を更新する（連休中と仕事再開後で別々に調整できる）。
+  function setPhaseCalories(value) {
+    setPhaseGoals((pg) => {
+      const cur = { ...pg[phase] }
+      if (Array.isArray(cur.schedule) && cur.schedule.length) {
+        const entry = goalScheduleEntry(cur, date)
+        cur.schedule = cur.schedule.map((s) => (entry && s.from === entry.from ? { ...s, calories: value } : s))
+        if (!entry) cur.calories = value
+      } else {
+        cur.calories = value
+      }
+      return { ...pg, [phase]: cur }
+    })
+  }
+
   function setPhaseGoal(key, value) {
     setPhaseGoals((pg) => {
       const cur = { ...pg[phase], [key]: value }
@@ -306,7 +342,7 @@ export default function Nutrition() {
           </div>
           <div className="flex flex-col items-end gap-1.5">
             <span className="text-xs font-extrabold rounded-full px-2.5 py-1" style={{ background: '#fff4e0', color: ORANGE }}>
-              {PHASE_LABEL[phase]}
+              {phase === 'bulk' ? '増量期（リーンバルク）' : PHASE_LABEL[phase]}
             </span>
             {autoTarget && (
               <Link href="/steps" className="text-xs font-extrabold rounded-full px-2.5 py-1" style={{ background: '#e5f8ec', color: '#248a3d' }}>
@@ -318,6 +354,15 @@ export default function Nutrition() {
             </button>
           </div>
         </div>
+        {!autoTarget && scheduleEntry && (
+          <div className="text-xs text-slate-400 font-semibold mt-2">
+            {scheduleEntry.label}の目標 {scheduleEntry.calories.toLocaleString('ja-JP')} kcal
+            {phaseGoals[phase].schedule
+              .filter((s) => s.from > date)
+              .map((s) => `・${s.from.slice(5).replace('-', '/')}から${s.calories.toLocaleString('ja-JP')} kcal（${s.label}）`)
+              .join('')}
+          </div>
+        )}
         {autoTarget && activity && (
           <Link href="/steps" className="block text-xs text-slate-400 font-semibold mt-2">
             推定消費 {activity.tdee} kcal（{avgStepsKindLabel(activity.avgStepsKind)} {activity.avgSteps != null ? activity.avgSteps.toLocaleString('ja-JP') : '—'} 歩{activity.trainingToday ? '・トレーニング日' : ''}）{activity.isPattern ? `・曜日パターン ${activity.delta}（${activity.delta === PATTERN_HIGH ? '高めの日' : '低めの日'}）` : ''}から自動計算 ›
@@ -373,13 +418,22 @@ export default function Nutrition() {
               </div>
             ) : (
               <label className="block mb-2">
-                <span className="text-xs text-slate-400 font-bold">摂取カロリー（kcal）</span>
+                <span className="text-xs text-slate-400 font-bold">
+                  摂取カロリー（kcal）{scheduleEntry ? `・${scheduleEntry.label}の目標（日付で自動切替）` : ''}
+                </span>
                 <input
                   className="w-full border border-black/10 rounded-xl px-3 py-2 bg-white text-base font-bold"
                   inputMode="numeric"
-                  value={phaseGoals[phase].calories}
-                  onChange={(e) => setPhaseGoal('calories', parseFloat(e.target.value) || 0)}
+                  value={effectiveGoalCalories(phaseGoals[phase], date)}
+                  onChange={(e) => setPhaseCalories(parseFloat(e.target.value) || 0)}
                 />
+                {phaseGoals[phase].schedule && (
+                  <span className="block text-xs text-slate-400 font-semibold mt-1">
+                    {phaseGoals[phase].schedule
+                      .map((s) => `${s.label}（${s.from.slice(5).replace('-', '/')}〜）${s.calories.toLocaleString('ja-JP')} kcal`)
+                      .join(' ／ ')}
+                  </span>
+                )}
               </label>
             )}
             <div className="grid grid-cols-3 gap-2">
@@ -413,6 +467,33 @@ export default function Nutrition() {
           </div>
         )}
       </div>
+
+      {/* フェーズ履歴（減量期 → 増量期） */}
+      <details className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4">
+        <summary className="text-sm font-bold text-slate-500 cursor-pointer">
+          フェーズ履歴（現在：{phase === 'bulk' ? '増量期（リーンバルク）' : PHASE_LABEL[phase]}）
+        </summary>
+        <div className="mt-3 space-y-3">
+          {phaseHistory.map((h, i) => (
+            <div key={`${h.key}-${h.from || ''}-${i}`} className="bg-[#f2f2f7] rounded-2xl p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-sm" style={{ color: h.key === phase ? ORANGE : undefined }}>
+                  {h.label}
+                </span>
+                <span className="text-xs font-bold text-slate-400">
+                  {h.from ? `${h.from.replaceAll('-', '/')}〜` : ''}
+                  {h.to ? `〜${h.to.replaceAll('-', '/')}` : h.from ? '継続中' : ''}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 font-semibold mt-1">{h.summary}</p>
+              {h.result && <p className="text-xs text-slate-500 font-semibold mt-0.5">{h.result}</p>}
+            </div>
+          ))}
+          <p className="text-xs text-slate-400 font-semibold">
+            曜日パターン（高め／低めの日）は減量期専用のため、増量期では無効です。減量期の目標は「目標を編集」の減量期タブに保存されています。
+          </p>
+        </div>
+      </details>
 
       {/* 食事区分ごとの明細 */}
       {MEALS.map((meal) => {
