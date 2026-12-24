@@ -52,7 +52,37 @@ function movingAverage(values, window = 7) {
   })
 }
 
-function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
+// 測定機器の切り替えマーカー（2026-12-25から家庭用エレコム測定に一本化）。
+// 体脂肪率は機器で推定値がずれるため、段差の位置が分かるよう縦線を引く。
+const DEVICE_SWITCH_DATE = '2026-12-25'
+const deviceSwitchPlugin = {
+  id: 'deviceSwitch',
+  afterDatasetsDraw(chart, args, opts) {
+    if (!opts || opts.index == null || opts.index < 0) return
+    const x = chart.scales.x.getPixelForIndex(opts.index)
+    const { top, bottom } = chart.chartArea
+    const ctx = chart.ctx
+    ctx.save()
+    ctx.strokeStyle = 'rgba(88,86,214,0.55)'
+    ctx.lineWidth = 1.5
+    ctx.setLineDash([4, 3])
+    ctx.beginPath()
+    ctx.moveTo(x, top)
+    ctx.lineTo(x, bottom)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.fillStyle = '#5856d6'
+    ctx.font = 'bold 9px sans-serif'
+    // 右端に寄りすぎたら左側に描いてラベルの切れを防ぐ
+    const text = '12/25〜エレコム'
+    const w = ctx.measureText(text).width
+    const tx = x + 3 + w > chart.chartArea.right ? x - 3 - w : x + 3
+    ctx.fillText(text, tx, top + 10)
+    ctx.restore()
+  },
+}
+
+function SeriesChart({ rows, field, unit, lightColor, mainColor, label, showDeviceSwitch = false }) {
   const data = useMemo(() => {
     const values = rows.map((r) => (r[field] == null ? null : Number(r[field])))
     const ma = movingAverage(values)
@@ -93,6 +123,10 @@ function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
       events: ['mousemove', 'mouseout', 'click', 'touchstart'],
       interaction: { mode: 'index', intersect: false },
       plugins: {
+        deviceSwitch: {
+          // 切り替え日以降の最初の記録の位置に線を引く（表示範囲外なら描かない）
+          index: showDeviceSwitch ? rows.findIndex((r) => r.date >= DEVICE_SWITCH_DATE) : -1,
+        },
         legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
         tooltip: {
           callbacks: {
@@ -112,7 +146,7 @@ function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
         },
       },
     }),
-    [label, unit]
+    [label, unit, rows, showDeviceSwitch]
   )
 
   const values = rows.map((r) => r[field]).filter((v) => v != null)
@@ -123,7 +157,7 @@ function SeriesChart({ rows, field, unit, lightColor, mainColor, label }) {
   return (
     <div>
       <div className="h-52">
-        <Line data={data} options={options} />
+        <Line data={data} options={options} plugins={[deviceSwitchPlugin]} />
       </div>
       {first != null && (
         <div className="flex justify-between text-sm mt-2">
@@ -376,9 +410,10 @@ export default function BodyData() {
             </div>
           </div>
           <div className="text-sm font-bold text-slate-500 mb-1">体重</div>
-          <SeriesChart rows={chartRows} field="weight" unit="kg" label="体重" lightColor="#d3a6f2" mainColor="#af52de" />
+          <SeriesChart rows={chartRows} field="weight" unit="kg" label="体重" lightColor="#d3a6f2" mainColor="#af52de" showDeviceSwitch />
           <div className="text-sm font-bold text-slate-500 mt-5 mb-1">体脂肪率</div>
-          <SeriesChart rows={chartRows} field="body_fat_percentage" unit="%" label="体脂肪率" lightColor="#ffb3c2" mainColor="#ff2d55" />
+          <SeriesChart rows={chartRows} field="body_fat_percentage" unit="%" label="体脂肪率" lightColor="#ffb3c2" mainColor="#ff2d55" showDeviceSwitch />
+          <p className="text-xs text-slate-400 mt-2">2026-12-25から家庭用エレコム測定に切り替え。体脂肪率は機器の推定式で段差が出ます（エレコムは業務用InBodyより約+4.7ポイント高め）。</p>
           <div className="text-sm font-bold text-slate-500 mt-5 mb-1">除脂肪体重</div>
           <SeriesChart rows={chartRowsLbm} field="lbm" unit="kg" label="除脂肪体重" lightColor="#a8e2fa" mainColor="#32ade6" />
           <p className="text-xs text-slate-400 mt-2">除脂肪体重 = 体重 ×（1 − 体脂肪率）で計算しています。</p>

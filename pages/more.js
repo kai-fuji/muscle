@@ -30,6 +30,20 @@ const LINKS = [
     ),
   },
   {
+    href: '/elecom',
+    label: 'エレコム',
+    desc: '家庭用体組成計の記録と部位別推移',
+    color: '#5856d6',
+    icon: (
+      <svg {...P}>
+        <rect x="5" y="3.5" width="14" height="17" rx="2.5" />
+        <path d="M9.5 7h5" />
+        <path d="M12 10.5v4M9.8 12.5h4.4" />
+        <path d="M9 20.5h.01M15 20.5h.01" strokeWidth="2.4" />
+      </svg>
+    ),
+  },
+  {
     href: '/steps',
     label: '歩数・活動量',
     desc: '歩数の推移と目標カロリーの自動計算',

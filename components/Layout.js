@@ -72,7 +72,7 @@ const NAV = [
 ]
 
 // ブラウズ配下の画面では「ブラウズ」タブを選択状態にする（プレビュー準拠）
-const BROWSE_CHILDREN = ['/inbody', '/foods', '/exercises', '/analysis', '/ai-report', '/training-summary', '/data-management']
+const BROWSE_CHILDREN = ['/inbody', '/elecom', '/foods', '/exercises', '/analysis', '/ai-report', '/training-summary', '/data-management']
 
 export default function Layout({ children }) {
   const router = useRouter()
