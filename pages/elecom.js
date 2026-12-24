@@ -18,9 +18,43 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip,
 // エレコム画面のアクセント（InBodyはピンク、こちらはインディゴで区別）
 const ACCENT = '#5856d6'
 const CACHE_KEY = 'mv3-elecom-v1'
-// 2026-12-24 の同条件比較で、エレコム体脂肪率は業務用InBodyより約+4.7ポイント高め。
-// 保存は生値のまま、換算は表示側の参考値としてだけ添える。
+const CONVERT_KEY = 'mv3-elecom-converted-v1'
+// 2026-12-24 の業務用InBody同日・同条件比較から算出した換算係数。
+// 保存は生値のまま、換算は表示側だけで行う。
+// 体脂肪率は約+4.7ポイント高め、骨格筋量は低めに出る（全身×1.19、部位別は下記）。
+// 体幹は定義が違う（InBodyは内臓・水分含む除脂肪量、エレコムは骨格筋のみ）ため換算しない。
 const INBODY_BF_OFFSET = 4.7
+const INBODY_SMM_FACTOR = 1.19
+const INBODY_SEG_FACTORS = {
+  right_arm_muscle: 1.13,
+  left_arm_muscle: 1.2,
+  right_leg_muscle: 1.09,
+  left_leg_muscle: 1.12,
+}
+
+const round1 = (v) => Math.round(v * 10) / 10
+const round2 = (v) => Math.round(v * 100) / 100
+
+// 1行分をインボディー換算値に変換する（体重・基礎代謝・内臓脂肪レベル等はそのまま）
+function convertRow(r) {
+  const out = { ...r }
+  if (r.body_fat_percentage != null) {
+    out.body_fat_percentage = round1(Math.max(0.1, Number(r.body_fat_percentage) - INBODY_BF_OFFSET))
+    if (r.weight != null) {
+      out.body_fat_mass = round2((Number(r.weight) * out.body_fat_percentage) / 100)
+    }
+  }
+  if (r.skeletal_muscle_mass != null) {
+    out.skeletal_muscle_mass = round2(Number(r.skeletal_muscle_mass) * INBODY_SMM_FACTOR)
+    if (r.weight != null && Number(r.weight) > 0) {
+      out.skeletal_muscle_rate = round1((out.skeletal_muscle_mass / Number(r.weight)) * 100)
+    }
+  }
+  for (const [key, factor] of Object.entries(INBODY_SEG_FACTORS)) {
+    if (r[key] != null) out[key] = round2(Number(r[key]) * factor)
+  }
+  return out
+}
 
 const MAIN_FIELDS = [
   { key: 'weight', label: '体重 kg' },
@@ -232,6 +266,15 @@ export default function Elecom() {
   const [metric, setMetric] = useState(METRICS[0])
   const [period, setPeriod] = useState('all')
   const [part, setPart] = useState(PARTS[0])
+  // インボディー換算表示のON/OFF（デフォルト生値、選択は端末に保存）
+  const [converted, setConverted] = useState(false)
+
+  function changeConverted(v) {
+    setConverted(v)
+    try {
+      localStorage.setItem(CONVERT_KEY, v ? '1' : '0')
+    } catch {}
+  }
 
   const load = useCallback(async () => {
     const res = await api('/api/elecom')
@@ -249,6 +292,7 @@ export default function Elecom() {
     try {
       const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null')
       if (Array.isArray(cached)) setRows(cached)
+      if (localStorage.getItem(CONVERT_KEY) === '1') setConverted(true)
     } catch {}
     load()
   }, [load])
@@ -283,14 +327,17 @@ export default function Elecom() {
     if (res.ok) load()
   }
 
+  // 表示用データ。換算ONのときだけ表示値を換算し、保存データ（rows）は生値のまま
+  const displayRows = useMemo(() => (converted ? rows.map(convertRow) : rows), [rows, converted])
   // APIは新しい順で返す。グラフ用に古い順へ
-  const ascRows = useMemo(() => [...rows].reverse(), [rows])
+  const ascRows = useMemo(() => [...displayRows].reverse(), [displayRows])
   const periodMonths = PERIODS.find(([k]) => k === period)?.[2] ?? null
   const chartRows = useMemo(() => filterByPeriod(ascRows, periodMonths), [ascRows, periodMonths])
   const hasSeg = rows.some((r) => PARTS.some((p) => r[`${p.key}_muscle`] != null || r[`${p.key}_fat`] != null))
-  const latest = rows[0]
+  const latest = displayRows[0]
+  // 生値表示のときだけ、最新カードに換算の目安を小さく添える
   const latestBfConverted =
-    latest && latest.body_fat_percentage != null
+    !converted && latest && latest.body_fat_percentage != null
       ? Math.round((Number(latest.body_fat_percentage) - INBODY_BF_OFFSET) * 10) / 10
       : null
 
@@ -302,10 +349,35 @@ export default function Elecom() {
     <Layout>
       <BackToBrowse />
 
+      <div className={cardCls}>
+        <div className="flex bg-black/5 rounded-full p-1">
+          {[
+            [false, '生値'],
+            [true, 'インボディー換算'],
+          ].map(([v, label]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => changeConverted(v)}
+              className={`flex-1 ${chipCls(converted === v)}`}
+              style={converted === v ? { backgroundColor: ACCENT } : undefined}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {converted && (
+          <p className="text-[11px] text-slate-400 mt-2">
+            インボディー換算値（2026-12-24 業務用InBody比較基準）で表示中。体脂肪率−{INBODY_BF_OFFSET}
+            ポイント、骨格筋量×{INBODY_SMM_FACTOR}。体幹は定義違いのため換算なし（生値）。
+          </p>
+        )}
+      </div>
+
       {latest && (
         <div className={cardCls}>
           <div className="flex items-baseline justify-between mb-2">
-            <span className="ribbon text-sm">最新測定</span>
+            <span className="ribbon text-sm">最新測定{converted ? '（インボディー換算）' : ''}</span>
             <span className="text-xs text-slate-400">
               {latest.measured_at}・{latest.mode === 'macho' ? 'マッチョモード' : '普通モード'}
             </span>
@@ -347,6 +419,9 @@ export default function Elecom() {
                   </div>
                 ))}
               </div>
+              {converted && (
+                <p className="text-[10px] text-slate-400 mt-1.5">体幹は定義違いのため換算なし（生値）</p>
+              )}
             </div>
           )}
         </div>
@@ -354,6 +429,9 @@ export default function Elecom() {
 
       <div className={cardCls}>
         <span className="ribbon text-sm mb-3">エレコムを記録</span>
+        {converted && (
+          <p className="text-[11px] text-slate-400 mb-2">入力はエレコム表示の生値で（換算は表示だけ）</p>
+        )}
         <form onSubmit={submit} className="grid grid-cols-2 gap-2 text-sm">
           <label className="block col-span-2">
             <span className="text-xs text-slate-400 font-bold">測定日時</span>
@@ -473,10 +551,16 @@ export default function Elecom() {
             ))}
           </div>
           <MetricChart rows={chartRows} metric={metric} />
-          {metric.key === 'body_fat_percentage' && (
+          {converted ? (
             <p className="text-[11px] text-slate-400 mt-2">
-              生値の推移。業務用InBody換算は約−{INBODY_BF_OFFSET}ポイント（2026-12-24 同条件比較）。
+              インボディー換算値（2026-12-24比較基準）の推移。
             </p>
+          ) : (
+            metric.key === 'body_fat_percentage' && (
+              <p className="text-[11px] text-slate-400 mt-2">
+                生値の推移。業務用InBody換算は約−{INBODY_BF_OFFSET}ポイント（2026-12-24 同条件比較）。
+              </p>
+            )
           )}
 
           {hasSeg && (
@@ -496,7 +580,9 @@ export default function Elecom() {
               </div>
               <SegmentChart rows={chartRows} part={part} />
               <p className="text-[11px] text-slate-400 mt-2">
-                部位別の定義は業務用InBodyと異なるため、InBodyの部位別とは直接比べられません。
+                {converted
+                  ? '腕・脚の骨格筋量はインボディー換算値。体幹は定義違いのため換算なし（生値）。部位別体脂肪量は生値。'
+                  : '部位別の定義は業務用InBodyと異なるため、InBodyの部位別とは直接比べられません。'}
               </p>
             </>
           )}
@@ -504,10 +590,12 @@ export default function Elecom() {
       )}
 
       <div className="bg-white rounded-[22px] shadow-sm border border-black/5 p-4">
-        <span className="ribbon text-sm mb-3">履歴（{rows.length}件）</span>
+        <span className="ribbon text-sm mb-3">
+          履歴（{rows.length}件）{converted ? '・インボディー換算値' : ''}
+        </span>
         <ul className="divide-y">
-          {rows.map((r, i) => {
-            const prev = rows[i + 1] // APIは新しい順なので、次が1つ前の記録
+          {displayRows.map((r, i) => {
+            const prev = displayRows[i + 1] // APIは新しい順なので、次が1つ前の記録
             const wDiff = prev ? fmtDiff(r.weight, prev.weight, 'kg') : null
             const bfDiff = prev ? fmtDiff(r.body_fat_percentage, prev.body_fat_percentage, '%') : null
             const smmDiff = prev ? fmtDiff(r.skeletal_muscle_mass, prev.skeletal_muscle_mass, 'kg') : null
