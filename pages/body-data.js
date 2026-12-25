@@ -59,7 +59,9 @@ const deviceSwitchPlugin = {
   id: 'deviceSwitch',
   afterDatasetsDraw(chart, args, opts) {
     if (!opts || opts.index == null || opts.index < 0) return
-    const x = chart.scales.x.getPixelForIndex(opts.index)
+    // Chart.js v4 では getPixelForIndex が廃止されているため getPixelForTick を使う
+    const x = chart.scales.x.getPixelForTick(opts.index)
+    if (x == null || Number.isNaN(x)) return
     const { top, bottom } = chart.chartArea
     const ctx = chart.ctx
     ctx.save()
