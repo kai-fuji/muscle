@@ -13,6 +13,7 @@ const FIELDS = [
   'right_leg_muscle', 'left_leg_muscle',
   'right_arm_fat', 'left_arm_fat', 'trunk_fat',
   'right_leg_fat', 'left_leg_fat',
+  'impedance0', 'impedance1', 'impedance2', 'impedance3', 'impedance4',
 ]
 
 function num(v) {

@@ -1,0 +1,102 @@
+// pages/api/elecom-sync.js - エレコムクラウドから部位別測定を自動取得して登録
+// Muse の cron が毎日1回叩く想定。既存APIと同じ Bearer 認証必須。
+// cloud user ID は環境変数 ELECOM_CLOUD_USER_ID（Vercel に直接登録。
+// チャット・GitHub・ログ・レスポンスには出さない）。
+import { getDb } from '../../lib/db'
+import { requireAuth } from '../../lib/auth'
+import { elecomProfile, estimateElecom, fetchLimbRecords, formatJst, parseJst } from '../../lib/elecom'
+
+const VALUE_FIELDS = [
+  'weight', 'body_fat_percentage', 'body_fat_mass',
+  'skeletal_muscle_mass', 'skeletal_muscle_rate',
+  'basal_metabolic_rate', 'visceral_fat_level', 'ffmi', 'bone_mass',
+  'subcutaneous_fat_rate', 'bmi',
+  'right_arm_muscle', 'left_arm_muscle', 'trunk_muscle',
+  'right_leg_muscle', 'left_leg_muscle',
+  'right_arm_fat', 'left_arm_fat', 'trunk_fat',
+  'right_leg_fat', 'left_leg_fat',
+]
+
+export default async function handler(req, res) {
+  if (!requireAuth(req, res)) return
+  if (req.method !== 'POST' && req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+  const cloudUserId = process.env.ELECOM_CLOUD_USER_ID
+  if (!cloudUserId) {
+    return res.status(500).json({ error: 'ELECOM_CLOUD_USER_ID が未設定です' })
+  }
+
+  try {
+    const db = await getDb()
+    const latest = await db.execute(
+      'SELECT measured_at FROM elecom_data ORDER BY measured_at DESC, id DESC LIMIT 1'
+    )
+    const latestAt = latest.rows && latest.rows[0] ? latest.rows[0].measured_at : null
+    const latestUnix = latestAt ? parseJst(latestAt) : null
+    // 差分取得。取りこぼし防止に最新測定から1時間重ね、初回は過去30日分。
+    const updateTime =
+      latestUnix !== null ? latestUnix - 3600 : Math.floor(Date.now() / 1000) - 30 * 86400
+
+    const records = await fetchLimbRecords(cloudUserId, updateTime)
+    const profile = elecomProfile()
+
+    // 既存の測定時刻（手入力含む）は上書きしない
+    const existing = await db.execute('SELECT measured_at FROM elecom_data')
+    const existingSet = new Set((existing.rows || []).map((r) => r.measured_at))
+
+    let inserted = 0
+    let latestFetchedAt = null
+    const cols = [
+      'measured_at', 'mode', ...VALUE_FIELDS,
+      'impedance0', 'impedance1', 'impedance2', 'impedance3', 'impedance4', 'memo',
+    ]
+    const insertSql = `INSERT INTO elecom_data (${cols.join(', ')})
+                       VALUES (${cols.map(() => '?').join(', ')})`
+
+    const sorted = [...records].sort((a, b) => (a.log_date || 0) - (b.log_date || 0))
+    for (const rec of sorted) {
+      const logDate = Number(rec.log_date)
+      if (!logDate) continue
+      const measuredAt = formatJst(logDate)
+      if (!latestFetchedAt || measuredAt > latestFetchedAt) latestFetchedAt = measuredAt
+      if (existingSet.has(measuredAt)) continue
+
+      const impedance = [0, 1, 2, 3, 4].map((i) => {
+        const v = Number(rec[`impedance${i}`])
+        return Number.isFinite(v) ? Math.round(v) : null
+      })
+      const weight = Number(rec.weight)
+      const healthmode = Number(rec.healthmode || 0)
+      const isNormal = healthmode === 0
+      // 通常モードのみ表示値を計算。通常以外は生データ（体重・抵抗値）のみ保存。
+      const values =
+        isNormal && Number.isFinite(weight) && impedance.every((v) => v !== null)
+          ? estimateElecom(profile, weight, impedance)
+          : { weight: Number.isFinite(weight) ? weight : null }
+
+      await db.execute({
+        sql: insertSql,
+        args: [
+          measuredAt,
+          isNormal ? 'normal' : 'macho',
+          ...VALUE_FIELDS.map((f) => (values[f] === undefined ? null : values[f])),
+          ...impedance,
+          `自動同期 healthmode=${healthmode}`,
+        ],
+      })
+      existingSet.add(measuredAt)
+      inserted += 1
+    }
+
+    return res.status(200).json({
+      fetched: records.length,
+      inserted,
+      latest_measured_at: latestFetchedAt || latestAt,
+    })
+  } catch (error) {
+    // 認証値を含む可能性のある詳細はログに出さない
+    console.error('elecom-sync failed:', error && error.message ? error.message : 'unknown')
+    return res.status(502).json({ error: 'エレコムクラウドからの取得に失敗しました' })
+  }
+}
