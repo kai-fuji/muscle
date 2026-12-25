@@ -59,8 +59,10 @@ const deviceSwitchPlugin = {
   id: 'deviceSwitch',
   afterDatasetsDraw(chart, args, opts) {
     if (!opts || opts.index == null || opts.index < 0) return
-    // Chart.js v4 では getPixelForIndex が廃止されているため getPixelForTick を使う
-    const x = chart.scales.x.getPixelForTick(opts.index)
+    // Chart.js v4 では getPixelForIndex が廃止されている。カテゴリ軸では
+    // データのインデックスそのものが値なので getPixelForValue(index) で位置が取れる
+    // （getPixelForTick は間引き後の目盛り番号用なので使えない）
+    const x = chart.scales.x.getPixelForValue(opts.index)
     if (x == null || Number.isNaN(x)) return
     const { top, bottom } = chart.chartArea
     const ctx = chart.ctx
