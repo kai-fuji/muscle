@@ -97,7 +97,7 @@ export default async function handler(req, res) {
   } catch (error) {
     // 認証値を含む可能性のある詳細は出さない。自分で生成した安全な分類だけ返す。
     const message = error && error.message ? String(error.message) : ''
-    const safe = /^elecom api (redirect|http \d+|error errcode=[\w-]+)$/.test(message)
+    const safe = /^elecom api (redirect|http \d+|error errcode=[\w-]+( errtxt=[^\d]{0,80})?)$/.test(message)
       ? message
       : 'unknown'
     console.error('elecom-sync failed:', safe)
