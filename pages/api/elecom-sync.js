@@ -245,7 +245,11 @@ export default async function handler(req, res) {
           ? latestUnix - 3600
           : Math.floor(Date.now() / 1000) - 30 * 86400
 
-    const records = await fetchLimbRecords(cloudUserId, updateTime)
+    const records = await fetchLimbRecords(
+      cloudUserId,
+      updateTime,
+      req.body && req.body.variant
+    )
     const profile = elecomProfile()
 
     // 既存の測定時刻（手入力含む）は上書きしない
