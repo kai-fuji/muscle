@@ -88,6 +88,16 @@ export default async function handler(req, res) {
       })
       existingSet.add(measuredAt)
       inserted += 1
+
+      // 朝測定（12時前）は身体タブの日次系列にも反映する。
+      // 夜測定で朝の代表値を上書きしないための条件。
+      const hour = Number(measuredAt.slice(11, 13))
+      if (hour < 12 && values.weight != null && values.body_fat_percentage != null) {
+        await db.execute({
+          sql: 'INSERT OR REPLACE INTO body_data (date, weight, body_fat) VALUES (?, ?, ?)',
+          args: [measuredAt.slice(0, 10), values.weight, values.body_fat_percentage],
+        })
+      }
     }
 
     return res.status(200).json({

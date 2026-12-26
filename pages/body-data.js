@@ -182,6 +182,7 @@ function SeriesChart({ rows, field, unit, lightColor, mainColor, label, showDevi
 export default function BodyData() {
   const [rows, setRows] = useState([])
   const [waistRows, setWaistRows] = useState([])
+  const [elecomRows, setElecomRows] = useState([])
   const [date, setDate] = useState(todayStr())
   const [weight, setWeight] = useState('')
   const [fat, setFat] = useState('')
@@ -192,10 +193,14 @@ export default function BodyData() {
   const [period, setPeriod] = useState('3m')
 
   const load = useCallback(async () => {
-    const res = await api('/api/body-data')
+    const [res, wres, eres] = await Promise.all([
+      api('/api/body-data'),
+      api(`/api/waist?from=2000-01-01&to=${todayStr()}`),
+      api('/api/elecom'),
+    ])
     if (res.ok) setRows(await res.json())
-    const wres = await api(`/api/waist?from=2000-01-01&to=${todayStr()}`)
     if (wres.ok) setWaistRows(await wres.json())
+    if (eres.ok) setElecomRows(await eres.json())
   }, [])
 
   useEffect(() => {
@@ -329,6 +334,17 @@ export default function BodyData() {
     return waistRows.filter((r) => r.date >= cutoff)
   }, [waistRows, chartRows, period])
 
+  // 部位別筋肉量は朝測定（12時前）のみで推移を見る。夜測定は水分条件が違うため混ぜない
+  const segmentRows = useMemo(() => {
+    const morning = elecomRows
+      .filter((r) => Number(String(r.measured_at).slice(11, 13)) < 12)
+      .map((r) => ({ ...r, date: String(r.measured_at).slice(0, 10) }))
+      .sort((a, b) => (a.measured_at < b.measured_at ? -1 : 1))
+    if (period === 'all' || chartRows.length === 0) return morning
+    const cutoff = chartRows[0].date
+    return morning.filter((r) => r.date >= cutoff)
+  }, [elecomRows, chartRows, period])
+
   const visible = showAll ? rows : rows.slice(0, 30)
   const cardCls = 'bg-white rounded-[22px] shadow-sm border border-black/5 p-4 mb-4'
 
@@ -435,6 +451,24 @@ export default function BodyData() {
                   </li>
                 ))}
               </ul>
+            </>
+          )}
+          {segmentRows.length > 0 && (
+            <>
+              <div className="text-sm font-bold text-slate-500 mt-5 mb-1">部位別筋肉量（エレコム朝測定）</div>
+              {[
+                ['right_arm_muscle', '右腕', '#ff9500', '#ffd08a'],
+                ['left_arm_muscle', '左腕', '#ffcc00', '#ffe699'],
+                ['trunk_muscle', '体幹', '#34c759', '#a8e6b8'],
+                ['right_leg_muscle', '右脚', '#007aff', '#a8d4fa'],
+                ['left_leg_muscle', '左脚', '#5856d6', '#c2c1f2'],
+              ].map(([field, label, mainColor, lightColor]) => (
+                <div key={field}>
+                  <div className="text-sm font-bold text-slate-500 mt-4 mb-1">{label}</div>
+                  <SeriesChart rows={segmentRows} field={field} unit="kg" label={`${label}筋肉量`} lightColor={lightColor} mainColor={mainColor} />
+                </div>
+              ))}
+              <p className="text-xs text-slate-400 mt-2">朝測定のみ表示。部位ごとに縦軸の範囲が違います。</p>
             </>
           )}
         </div>
