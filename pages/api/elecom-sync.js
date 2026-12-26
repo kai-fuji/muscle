@@ -35,8 +35,14 @@ export default async function handler(req, res) {
     const latestAt = latest.rows && latest.rows[0] ? latest.rows[0].measured_at : null
     const latestUnix = latestAt ? parseJst(latestAt) : null
     // 差分取得。取りこぼし防止に最新測定から1時間重ね、初回は過去30日分。
+    // 診断用: body で update_time:"" を指定するとアプリの初回同期と同じ空文字で送る
+    const override = req.body && req.body.update_time
     const updateTime =
-      latestUnix !== null ? latestUnix - 3600 : Math.floor(Date.now() / 1000) - 30 * 86400
+      override === ''
+        ? ''
+        : latestUnix !== null
+          ? latestUnix - 3600
+          : Math.floor(Date.now() / 1000) - 30 * 86400
 
     const records = await fetchLimbRecords(cloudUserId, updateTime)
     const profile = elecomProfile()
