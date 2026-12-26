@@ -38,8 +38,10 @@ export default async function handler(req, res) {
     // 診断用: body で update_time:"" を指定するとアプリの初回同期と同じ空文字で送る
     const override = req.body && req.body.update_time
     const updateTime =
-      override === ''
-        ? ''
+      override === '' || override === 'now'
+        ? override === 'now'
+          ? Math.floor(Date.now() / 1000)
+          : ''
         : latestUnix !== null
           ? latestUnix - 3600
           : Math.floor(Date.now() / 1000) - 30 * 86400
