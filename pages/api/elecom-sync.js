@@ -95,8 +95,15 @@ export default async function handler(req, res) {
       latest_measured_at: latestFetchedAt || latestAt,
     })
   } catch (error) {
-    // 認証値を含む可能性のある詳細はログに出さない
-    console.error('elecom-sync failed:', error && error.message ? error.message : 'unknown')
-    return res.status(502).json({ error: 'エレコムクラウドからの取得に失敗しました' })
+    // 認証値を含む可能性のある詳細は出さない。自分で生成した安全な分類だけ返す。
+    const message = error && error.message ? String(error.message) : ''
+    const safe = /^elecom api (redirect|http \d+|error errcode=[\w-]+)$/.test(message)
+      ? message
+      : 'unknown'
+    console.error('elecom-sync failed:', safe)
+    return res.status(502).json({
+      error: 'エレコムクラウドからの取得に失敗しました',
+      detail: safe,
+    })
   }
 }
