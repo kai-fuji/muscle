@@ -190,6 +190,7 @@ export default function BodyData() {
   const [message, setMessage] = useState('')
   const [editing, setEditing] = useState(null)
   const [showAll, setShowAll] = useState(false)
+  const [showManual, setShowManual] = useState(false)
   const [period, setPeriod] = useState('3m')
 
   const load = useCallback(async () => {
@@ -266,6 +267,7 @@ export default function BodyData() {
     const w = waistRows.find((x) => x.date === r.date)
     setWaist(w ? String(w.waist_cm) : '')
     setEditing(r.date)
+    setShowManual(true)
     setMessage('')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -357,21 +359,30 @@ export default function BodyData() {
             <span className="text-xs text-slate-400 font-bold">日付</span>
             <input type="date" className="w-full min-w-0 bg-white border border-black/10 rounded-2xl px-3 py-2 text-left" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
-          <div className="grid grid-cols-3 gap-2">
-            <label className="block min-w-0">
-              <span className="text-xs text-slate-400 font-bold">体重 kg</span>
-              <input className="w-full border rounded-2xl px-2 py-2" placeholder="60.0" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
-            </label>
-            <label className="block min-w-0">
-              <span className="text-xs text-slate-400 font-bold">体脂肪率 %</span>
-              <input className="w-full border rounded-2xl px-2 py-2" placeholder="12.5" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
-            </label>
-            <label className="block min-w-0">
-              <span className="text-xs text-slate-400 font-bold">ウエスト cm</span>
-              <input className="w-full border rounded-2xl px-2 py-2" placeholder="67.2" inputMode="decimal" value={waist} onChange={(e) => setWaist(e.target.value)} />
-            </label>
-          </div>
-          <p className="text-xs text-slate-400 mt-2">ウエストは朝・トイレの後、へその高さで測るのがおすすめです。</p>
+          <label className="block">
+            <span className="text-xs text-slate-400 font-bold">ウエスト cm</span>
+            <input className="w-full border rounded-2xl px-3 py-2" placeholder="67.2" inputMode="decimal" value={waist} onChange={(e) => setWaist(e.target.value)} />
+          </label>
+          <p className="text-xs text-slate-400 mt-2">体重・体脂肪率はエレコムから自動で入ります。ウエストは朝・トイレの後、へその高さで測るのがおすすめです。</p>
+          <button
+            type="button"
+            onClick={() => setShowManual((v) => !v)}
+            className="mt-3 text-sm font-bold text-sleep-purple"
+          >
+            {showManual ? '▾ 体重・体脂肪率を手動で入れる' : '▸ 体重・体脂肪率を手動で入れる'}
+          </button>
+          {showManual && (
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <label className="block min-w-0">
+                <span className="text-xs text-slate-400 font-bold">体重 kg</span>
+                <input className="w-full border rounded-2xl px-2 py-2" placeholder="60.0" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} />
+              </label>
+              <label className="block min-w-0">
+                <span className="text-xs text-slate-400 font-bold">体脂肪率 %</span>
+                <input className="w-full border rounded-2xl px-2 py-2" placeholder="12.5" inputMode="decimal" value={fat} onChange={(e) => setFat(e.target.value)} />
+              </label>
+            </div>
+          )}
           {editing && (
             <p className="mt-3 text-sm font-bold text-sleep-purple">
               {editing} の記録を編集中（保存で上書きされます）
