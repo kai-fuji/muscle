@@ -8,6 +8,7 @@
 // （ダッシュボード等の既存集計が nutrition テーブルを見るため）。アイテム0件の日は nutrition 行も消す。
 import { getDb } from '../../lib/db'
 import { requireAuth } from '../../lib/auth'
+import { runElecomSync } from '../../lib/elecom-sync-run'
 
 const MEALS = ['朝食', '昼食', '夕食', '間食']
 
@@ -124,6 +125,21 @@ export default async function handler(req, res) {
         ],
       })
       await syncDayTotal(db, b.date)
+      // 朝食を記録したタイミングでエレコム同期を回す（その日の朝測定が
+      // まだ無い時だけ。失敗しても食事記録は成功として返す）
+      if (meal === '朝食') {
+        try {
+          const has = await db.execute({
+            sql: "SELECT id FROM elecom_data WHERE measured_at LIKE ? AND CAST(substr(measured_at, 12, 2) AS INTEGER) < 12 LIMIT 1",
+            args: [`${b.date}%`],
+          })
+          if (!has.rows || has.rows.length === 0) {
+            await runElecomSync(db)
+          }
+        } catch (e) {
+          console.error('elecom sync on breakfast failed')
+        }
+      }
       return res.status(200).json({ ok: true, id: Number(result.lastInsertRowid) })
     } catch (error) {
       console.error(error)
