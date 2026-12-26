@@ -188,6 +188,44 @@ export default async function handler(req, res) {
     return res.status(200).json({ variants: out })
   }
 
+  // 診断用5: ストリーム系モード（SIC/CTR/CFB/OFB）とIVの組み合わせ
+  if (req.body && req.body.mode === 'diag5') {
+    const ut = String(Number(req.body.update_time) || 0)
+    const uid = String(cloudUserId)
+    const paramA = `{"user_id":"${uid}","update_time":"${ut}"}`
+    const paramB = `{"update_time":"${ut}","user_id":"${uid}"}`
+    const md5hex = (s) => crypto.createHash('md5').update(s, 'utf8').digest('hex')
+    const enc = (algo, key, iv, plain) => {
+      const c = crypto.createCipheriv(algo, key, iv)
+      return Buffer.concat([c.update(plain), c.final()]).toString('base64')
+    }
+    const out = {}
+    const add = (name, token) => {
+      out[name] = {
+        length: token.length,
+        slash: [...token].flatMap((c, i) => (c === '/' ? [i] : [])),
+        plus: [...token].flatMap((c, i) => (c === '+' ? [i] : [])),
+      }
+    }
+    const inputs = { paramA, paramB, uidUt: uid + ut, utUid: ut + uid, uidOnly: uid }
+    for (const [label, input] of Object.entries(inputs)) {
+      const h = md5hex(input)
+      const hBuf = Buffer.from(h, 'ascii')
+      const padded = Buffer.concat([hBuf, Buffer.alloc(16, 16)])
+      const ivs = {
+        iv0: Buffer.alloc(16),
+        ivh16: hBuf.subarray(0, 16),
+        ivmd5raw: Buffer.from(h, 'hex'),
+      }
+      for (const [ivLabel, iv] of Object.entries(ivs)) {
+        for (const mode of ['ctr', 'cfb', 'ofb', 'cbc']) {
+          add(`${label}_${mode}_${ivLabel}`, enc(`aes-256-${mode}`, hBuf, iv, padded))
+        }
+      }
+    }
+    return res.status(200).json({ variants: out })
+  }
+
   try {
     const db = await getDb()
     const latest = await db.execute(
