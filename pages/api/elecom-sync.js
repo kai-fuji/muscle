@@ -130,6 +130,64 @@ export default async function handler(req, res) {
     return res.status(200).json({ variants: out })
   }
 
+  // 診断用4: 入力文字列とハッシュ変換の組み合わせを広く試す
+  if (req.body && req.body.mode === 'diag4') {
+    const ut = String(Number(req.body.update_time) || 0)
+    const uid = String(cloudUserId)
+    const paramA = `{"user_id":"${uid}","update_time":"${ut}"}`
+    const md5hex = (s) => crypto.createHash('md5').update(s, 'utf8').digest('hex')
+    const sha1hex = (s) => crypto.createHash('sha1').update(s, 'utf8').digest('hex')
+    const sha256hex = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
+    const enc = (algo, key, iv, plain) => {
+      const c = crypto.createCipheriv(algo, key, iv)
+      return Buffer.concat([c.update(plain), c.final()]).toString('base64')
+    }
+    const out = {}
+    const add = (name, token) => {
+      out[name] = {
+        length: token.length,
+        slash: [...token].flatMap((c, i) => (c === '/' ? [i] : [])),
+        plus: [...token].flatMap((c, i) => (c === '+' ? [i] : [])),
+      }
+    }
+    const inputs = {
+      paramA,
+      paramASpaces: `{ "user_id": "${uid}", "update_time": "${ut}" }`,
+      paramAColonSpace: `{"user_id": "${uid}", "update_time": "${ut}"}`,
+      form: `user_id=${uid}&update_time=${ut}`,
+      formRev: `update_time=${ut}&user_id=${uid}`,
+      dartMap: `{user_id: ${uid}, update_time: ${ut}}`,
+      uidUt: uid + ut,
+      utUid: ut + uid,
+      uidSlashUt: `${uid}/${ut}`,
+      paramAEncoded: encodeURIComponent(paramA),
+    }
+    for (const [label, input] of Object.entries(inputs)) {
+      const hashes = {
+        md5: md5hex(input),
+        md5md5: md5hex(md5hex(input)),
+        sha1_32: sha1hex(input).slice(0, 32),
+        sha256_32: sha256hex(input).slice(0, 32),
+        sha256_last32: sha256hex(input).slice(32),
+      }
+      for (const [hlabel, h] of Object.entries(hashes)) {
+        const hBuf = Buffer.from(h, 'ascii')
+        add(`${label}_${hlabel}_ecb256`, enc('aes-256-ecb', hBuf, null, hBuf))
+        add(`${label}_${hlabel}_cbc256_iv0`, enc('aes-256-cbc', hBuf, Buffer.alloc(16), hBuf))
+        add(`${label}_${hlabel}_cbc256_ivh16`, enc('aes-256-cbc', hBuf, hBuf.subarray(0, 16), hBuf))
+        add(`${label}_${hlabel}_ecb256_revplain`, enc('aes-256-ecb', hBuf, null, Buffer.from([...h].reverse().join(''), 'ascii')))
+      }
+    }
+    // key/plain が別ハッシュの組み合わせ
+    const hParam = md5hex(paramA)
+    const hUid = md5hex(uid)
+    const hUt = md5hex(ut)
+    add('keyParam_plainUid', enc('aes-256-ecb', Buffer.from(hParam, 'ascii'), null, Buffer.from(hUid, 'ascii')))
+    add('keyUid_plainParam', enc('aes-256-ecb', Buffer.from(hUid, 'ascii'), null, Buffer.from(hParam, 'ascii')))
+    add('keyParam_plainUt', enc('aes-256-ecb', Buffer.from(hParam, 'ascii'), null, Buffer.from(hUt, 'ascii')))
+    return res.status(200).json({ variants: out })
+  }
+
   try {
     const db = await getDb()
     const latest = await db.execute(
