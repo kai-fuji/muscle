@@ -226,6 +226,60 @@ export default async function handler(req, res) {
     return res.status(200).json({ variants: out })
   }
 
+  // 診断用6: CFB-64 / OFB-64（64ビットセグメント方式）
+  if (req.body && req.body.mode === 'diag6') {
+    const ut = String(Number(req.body.update_time) || 0)
+    const uid = String(cloudUserId)
+    const paramA = `{"user_id":"${uid}","update_time":"${ut}"}`
+    const paramB = `{"update_time":"${ut}","user_id":"${uid}"}`
+    const md5hex = (s) => crypto.createHash('md5').update(s, 'utf8').digest('hex')
+    const aesBlock = (key, block) => {
+      const c = crypto.createCipheriv('aes-256-ecb', key, null)
+      c.setAutoPadding(false)
+      return Buffer.concat([c.update(block), c.final()])
+    }
+    const segmentMode = (key, iv, plain, feedback) => {
+      let register = Buffer.from(iv)
+      const out = Buffer.alloc(plain.length)
+      for (let offset = 0; offset < plain.length; offset += 8) {
+        const keystream = aesBlock(key, register)
+        const segment = plain.subarray(offset, offset + 8)
+        const cipherSegment = Buffer.alloc(segment.length)
+        for (let i = 0; i < segment.length; i++) {
+          cipherSegment[i] = segment[i] ^ keystream[i]
+        }
+        cipherSegment.copy(out, offset)
+        const feed = feedback === 'cipher' ? cipherSegment : keystream.subarray(0, 8)
+        register = Buffer.concat([register.subarray(8), feed])
+      }
+      return out.toString('base64')
+    }
+    const out = {}
+    const add = (name, token) => {
+      out[name] = {
+        length: token.length,
+        slash: [...token].flatMap((c, i) => (c === '/' ? [i] : [])),
+        plus: [...token].flatMap((c, i) => (c === '+' ? [i] : [])),
+      }
+    }
+    const inputs = { paramA, paramB, uidUt: uid + ut, uidOnly: uid }
+    for (const [label, input] of Object.entries(inputs)) {
+      const h = md5hex(input)
+      const hBuf = Buffer.from(h, 'ascii')
+      const padded = Buffer.concat([hBuf, Buffer.alloc(16, 16)])
+      const ivs = {
+        iv0: Buffer.alloc(16),
+        ivh16: hBuf.subarray(0, 16),
+        ivmd5raw: Buffer.from(h, 'hex'),
+      }
+      for (const [ivLabel, iv] of Object.entries(ivs)) {
+        add(`${label}_cfb64_${ivLabel}`, segmentMode(hBuf, iv, padded, 'cipher'))
+        add(`${label}_ofb64_${ivLabel}`, segmentMode(hBuf, iv, padded, 'keystream'))
+      }
+    }
+    return res.status(200).json({ variants: out })
+  }
+
   try {
     const db = await getDb()
     const latest = await db.execute(
