@@ -2,6 +2,7 @@
 // Muse の cron が毎日1回叩く想定。既存APIと同じ Bearer 認証必須。
 // cloud user ID は環境変数 ELECOM_CLOUD_USER_ID（Vercel に直接登録。
 // チャット・GitHub・ログ・レスポンスには出さない）。
+import crypto from 'crypto'
 import { getDb } from '../../lib/db'
 import { requireAuth } from '../../lib/auth'
 import { buildElecomRequestBody, elecomProfile, estimateElecom, fetchLimbRecords, formatJst, parseJst } from '../../lib/elecom'
@@ -43,6 +44,44 @@ export default async function handler(req, res) {
       backslash_slash_count: (keyRaw.match(/\\\//g) || []).length,
       body_length: body.length,
     })
+  }
+
+  // 診断用2: 署名式バリエーションの token 内 / と + の個数だけ返す
+  if (req.body && req.body.mode === 'diag2') {
+    const ut = String(Number(req.body.update_time) || 0)
+    const uid = String(cloudUserId)
+    const paramA = `{"user_id":"${uid}","update_time":"${ut}"}`
+    const paramB = `{"update_time":"${ut}","user_id":"${uid}"}`
+    const md5hex = (s) => crypto.createHash('md5').update(s, 'utf8').digest('hex')
+    const sha256hex = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
+    const aesEcb = (plain, key) => {
+      const c = crypto.createCipheriv('aes-256-ecb', Buffer.from(key, 'ascii'), null)
+      return Buffer.concat([c.update(Buffer.from(plain, 'ascii')), c.final()]).toString('base64')
+    }
+    const aesCbcZeroIv = (plain, key) => {
+      const c = crypto.createCipheriv('aes-256-cbc', Buffer.from(key, 'ascii'), Buffer.alloc(16))
+      return Buffer.concat([c.update(Buffer.from(plain, 'ascii')), c.final()]).toString('base64')
+    }
+    const variants = {}
+    const add = (name, token) => {
+      variants[name] = {
+        length: token.length,
+        slash: (token.match(/\//g) || []).length,
+        plus: (token.match(/\+/g) || []).length,
+      }
+    }
+    for (const [label, param] of [['A', paramA], ['B', paramB]]) {
+      const h = md5hex(param)
+      add(`${label}_md5_ecb`, aesEcb(h, h))
+      add(`${label}_md5_cbc0`, aesCbcZeroIv(h, h))
+      add(`${label}_md5upper_ecb`, aesEcb(h.toUpperCase(), h.toUpperCase()))
+      const s = sha256hex(param).slice(0, 32)
+      add(`${label}_sha256_ecb`, aesEcb(s, s))
+      add(`${label}_md5_ecb_plainparam_keyhash`, aesEcb(param.slice(0, 32), h))
+    }
+    const hUid = md5hex(uid)
+    add('uidonly_md5_ecb', aesEcb(hUid, hUid))
+    return res.status(200).json({ variants })
   }
 
   try {
