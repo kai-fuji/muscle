@@ -4,7 +4,7 @@
 // チャット・GitHub・ログ・レスポンスには出さない）。
 import { getDb } from '../../lib/db'
 import { requireAuth } from '../../lib/auth'
-import { elecomProfile, estimateElecom, fetchLimbRecords, formatJst, parseJst } from '../../lib/elecom'
+import { buildElecomRequestBody, elecomProfile, estimateElecom, fetchLimbRecords, formatJst, parseJst } from '../../lib/elecom'
 
 const VALUE_FIELDS = [
   'weight', 'body_fat_percentage', 'body_fat_mass',
@@ -25,6 +25,24 @@ export default async function handler(req, res) {
   const cloudUserId = process.env.ELECOM_CLOUD_USER_ID
   if (!cloudUserId) {
     return res.status(500).json({ error: 'ELECOM_CLOUD_USER_ID が未設定です' })
+  }
+
+  // 診断用: 指定 update_time で組み立てたリクエストの長さだけ返す（値そのものは出さない）
+  if (req.body && req.body.mode === 'diag') {
+    const ut = Number(req.body.update_time) || 0
+    const body = buildElecomRequestBody(cloudUserId, ut)
+    const fields = new URLSearchParams(body)
+    const paramRaw = fields.get('param') || ''
+    const keyRaw = fields.get('key') || ''
+    let token = ''
+    try { token = JSON.parse(keyRaw).hash || '' } catch (e) {}
+    return res.status(200).json({
+      param_length: paramRaw.length,
+      key_length: keyRaw.length,
+      token_length: token.length,
+      backslash_slash_count: (keyRaw.match(/\\\//g) || []).length,
+      body_length: body.length,
+    })
   }
 
   try {
