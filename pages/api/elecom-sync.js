@@ -84,6 +84,53 @@ export default async function handler(req, res) {
     return res.status(200).json({ variants })
   }
 
+  // 診断用3: 署名式バリエーションを広く試し、token内の / と + の位置だけ返す
+  if (req.body && req.body.mode === 'diag3') {
+    const ut = String(Number(req.body.update_time) || 0)
+    const uid = String(cloudUserId)
+    const paramA = `{"user_id":"${uid}","update_time":"${ut}"}`
+    const paramB = `{"update_time":"${ut}","user_id":"${uid}"}`
+    const md5hex = (s) => crypto.createHash('md5').update(s, 'utf8').digest('hex')
+    const sha256hex = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
+    const enc = (algo, key, iv, plain) => {
+      const c = crypto.createCipheriv(algo, key, iv)
+      return Buffer.concat([c.update(plain), c.final()]).toString('base64')
+    }
+    const out = {}
+    const add = (name, token) => {
+      out[name] = {
+        length: token.length,
+        slash: [...token].flatMap((c, i) => (c === '/' ? [i] : [])),
+        plus: [...token].flatMap((c, i) => (c === '+' ? [i] : [])),
+      }
+    }
+    const inputs = {
+      paramA,
+      paramB,
+      dartMap: `{user_id: ${uid}, update_time: ${ut}}`,
+      uidUt: uid + ut,
+      utUid: ut + uid,
+      uidOnly: uid,
+      utOnly: ut,
+      paramA_saltSuffix: paramA + 'elecom-7Dnmej5bcBBsaiuvvd',
+      paramA_saltPrefix: 'elecom-7Dnmej5bcBBsaiuvvd' + paramA,
+    }
+    for (const [label, input] of Object.entries(inputs)) {
+      const h = md5hex(input)
+      const hBuf = Buffer.from(h, 'ascii')
+      add(`${label}_md5_ecb256`, enc('aes-256-ecb', hBuf, null, hBuf))
+      add(`${label}_md5_cbc256_iv0`, enc('aes-256-cbc', hBuf, Buffer.alloc(16), hBuf))
+      add(`${label}_md5_cbc256_ivhash16`, enc('aes-256-cbc', hBuf, hBuf.subarray(0, 16), hBuf))
+      add(`${label}_md5_ecb128_key16`, enc('aes-128-ecb', hBuf.subarray(0, 16), null, hBuf))
+      add(`${label}_md5_ecb128_keyraw`, enc('aes-128-ecb', Buffer.from(h, 'hex'), null, hBuf))
+      const s = sha256hex(input)
+      add(`${label}_sha256_ecb256`, enc('aes-256-ecb', Buffer.from(s.slice(0, 32), 'ascii'), null, Buffer.from(s.slice(0, 32), 'ascii')))
+      add(`${label}_md5_ecb256_plaininput32`, enc('aes-256-ecb', hBuf, null, Buffer.from(input.slice(0, 32).padEnd(32, ' '), 'ascii')))
+    }
+    return res.status(200).json({ variants: out })
+  }
+  }
+
   try {
     const db = await getDb()
     const latest = await db.execute(
